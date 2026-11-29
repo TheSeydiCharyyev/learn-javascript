@@ -8,6 +8,9 @@
 //   node tools/runs/advanced/day-23.cjs --quiet    only the checks
 // Checks: a result-box after a folder equals its output — a count after "обычные: ", "DataView: " or "обычный флаг: "
 // (store buffering, tearing, message passing: it differs from run to run) must be a number above 0, the rest exactly;
+// tearing needs both threads to run at the same moment, on a busy machine a run may give 0 — the experiment is repeated,
+// up to TRIES times, only when "DataView: 0" is the sole difference (the number of attempts is printed), anything else
+// fails at once; the number in the result-box is within the range the text gives;
 // the cheatsheet runs without output; report() of section 15 reads both cells with Atomics.load and works; a torn value of
 // DataView is made of the bytes of the two writes (the scheme: FF FF FF FF 00 00 00 00); the lecture of day 22 has the
 // folder the lecture of day 23 points to; every English quote of the lecture («…») is in the text of ECMA-262 2026 or of
@@ -38,6 +41,13 @@ const ORIGIN = 'http://127.0.0.1:5590';
 const ISOLATE = { 'Cross-Origin-Opener-Policy': 'same-origin', 'Cross-Origin-Embedder-Policy': 'require-corp' };
 // a count that differs from run to run: after these words, a number above 0
 const VARY = /^(обычные: |DataView: |обычный флаг: )(\d+)(.*)$/;
+const TRIES = 5;
+const varies = (want, got) => {
+  const w = want.match(VARY), g = (got ?? '').match(VARY);
+  return want === got || !!(w && g && w[1] === g[1] && Number(g[2]) > 0 && w[3] === g[3]);
+};
+// the line is as in the result-box, only the count of torn values is 0
+const zeroTorn = (want, got) => /^DataView: [1-9]/.test(want) && got === want.replace(/^DataView: \d+/, 'DataView: 0');
 const quiet = process.argv.includes('--quiet');
 // a block of the tasks without a result-box: its output by "tasks #index" (js blocks of the page); the tasks ask to predict these
 const EXPECT = {
@@ -242,13 +252,16 @@ const stepPaths = (html, needle) => {
     n++;
     const files = page(folder);
     const label = `lecture ${it.section}, box ${n}: folder ${Object.keys(folder).join(' ')}`;
-    const out = await runFolder(b, files, { lines: it.lines.length });
+    let out, tries = 0, again;
+    do {
+      out = await runFolder(b, files, { lines: it.lines.length });
+      tries++;
+      again = out.length === it.lines.length && it.lines.some((want, i) => zeroTorn(want, out[i]))
+        && it.lines.every((want, i) => varies(want, out[i]) || zeroTorn(want, out[i]));
+    } while (again && tries < TRIES);
+    if (tries > 1) console.log(`note: ${label}: ${tries} attempts of ${TRIES} (DataView: 0 before)`);
     if (!quiet) { console.log(`\n--- ${label}`); for (const l of out) console.log(`    > ${l}`); }
-    const ok = out.length === it.lines.length && it.lines.every((want, i) => {
-      if (want === out[i]) return true;
-      const w = want.match(VARY), g = (out[i] ?? '').match(VARY);
-      return !!(w && g && w[1] === g[1] && Number(g[2]) > 0 && w[3] === g[3]);
-    });
+    const ok = out.length === it.lines.length && it.lines.every((want, i) => varies(want, out[i]));
     check(ok && !!last && !!last.file, `${label}: result-box = output (a count after «обычные:», «DataView:», «обычный флаг:» — above 0) ${JSON.stringify(out)}`);
     last = null;
   }
@@ -405,17 +418,27 @@ console.log(JSON.stringify(report(s)));` }), { lines: 1 });
   // a torn value of DataView is made of the bytes of the two writes (the scheme of section 9)
   {
     const tear = js.find((x) => x.file === 'tear.js').code;
-    const out = await runFolder(b, page({ 'tear.js': tear.replace('if (v !== values[0] && v !== values[1]) torn++;', 'if (v !== values[0] && v !== values[1]) { torn++; if (seen.size < 200) seen.add(BigInt.asUintN(64, v).toString(16).padStart(16, "0")); }')
+    const files = page({ 'tear.js': tear.replace('if (v !== values[0] && v !== values[1]) torn++;', 'if (v !== values[0] && v !== values[1]) { torn++; if (seen.size < 200) seen.add(BigInt.asUintN(64, v).toString(16).padStart(16, "0")); }')
       .replace('let torn = 0;', 'let torn = 0; const seen = new Set();').replace('postMessage(torn);', 'postMessage([torn, ...seen].join(" "));'),
     'main.js': `const shared = new SharedArrayBuffer(128);
 new Worker("tear.js").postMessage({ shared, kind: "DataView", role: "writer" });
 const reader = new Worker("tear.js");
 reader.onmessage = (e) => console.log(e.data);
-reader.postMessage({ shared, kind: "DataView", role: "reader" });` }), { lines: 1 });
+reader.postMessage({ shared, kind: "DataView", role: "reader" });` });
+    let out, tries = 0;
+    do { out = await runFolder(b, files, { lines: 1 }); tries++; } while (out[0] === '0' && tries < TRIES);
+    if (tries > 1) console.log(`note: the torn values of section 9: ${tries} attempts of ${TRIES} (0 torn before)`);
     const [torn, ...values] = (out[0] || '').split(' ');
     const mixed = values.every((v) => /^(00|ff)+$/.test(v) && v !== '0'.repeat(16) && v !== 'f'.repeat(16));
+    const range = lectureText.match(/у нас вышло от (\d+) до (\d+)\s(\d{3})\./);
+    const box = items.filter((x) => x.kind === 'box').flatMap((x) => x.lines).map((l) => l.match(/^DataView: (\d+)/)).find(Boolean);
+    check(!!range && !!box && Number(range[1]) === 0 && Number(box[1]) > 0 && Number(box[1]) <= Number(range[2] + range[3])
+      && lectureText.includes('зависит от загрузки машины') && lectureText.includes('Получили 0 — закройте лишнее и запустите ещё раз: ноль не значит, что разрыва не бывает.'),
+    `lecture 9: the number depends on the load and may be 0, the one in the result-box is within the range of the text (box ${box && box[1]}, text ${range && range.slice(1).join(' ')})`);
+    check(notesText.includes('В опыте лекции он выдавал до тысяч значений, которых никто не писал (число зависит от загрузки, бывает и 0), а Int32Array — ни одного.') && !!range && Number(range[2]) >= 1,
+      'student: the notes say of the torn values what the lecture does — up to thousands, by the load, 0 too; none for Int32Array');
     check(Number(torn) > 0 && values.length > 0 && mixed,
-      `lecture 9, the scheme: every torn value of DataView is made of bytes 00 and FF of the two writes (${values.length} kinds, e.g. ${values.slice(0, 4).join(', ')}; ffffffff00000000 among them: ${values.includes('ffffffff00000000')})`);
+      `${out[0] === undefined ? 'NO ANSWER of the worker — ' : ''}${torn === '0' ? `0 torn in ${tries} attempts — ` : ''}lecture 9, the scheme: every torn value of DataView is made of bytes 00 and FF of the two writes (${values.length} kinds, e.g. ${values.slice(0, 4).join(', ')}; ffffffff00000000 among them: ${values.includes('ffffffff00000000')})`);
   }
   await b.close();
 

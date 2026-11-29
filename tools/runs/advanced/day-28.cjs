@@ -17,7 +17,7 @@
 // of section 16 are those of CLDR — the Intl of Node with full ICU (this process) prints the same; every English quote
 // of the lecture («…») is in the clauses of ECMA-402 of the day (and 16.5.16, 9.2.10), the 18 MDN pages or the output
 // of Chrome, and the quotes it gives to ECMA-402 and to MDN stand in their places and in their own clause or page; the
-// texts of ECMA-402 and MDN it retells (the five MDN errors among them); every step and section number it names; the
+// texts of ECMA-402 and MDN it retells; every step and section number it names; the
 // days it points to say what it says; the reference table holds all 77 rows of the day's plan (59 of ECMA-402, 18 of
 // MDN) with their marks and titles, every anchor exists and every link whose text starts with a number names the
 // section of that number; the footer. The notes: each of their 3 blocks prints what the comments of its console.log
@@ -31,15 +31,18 @@
 // replace breaks on "{1}" and "$&", select of a long string in Chrome, the phrases of narrow and short; what ECMA-402
 // says behind them (14.5.1, 14.5.2, 18.2.3, 18.5.2 step 6, 18.5.3); the 5 quotes in their places (14.2.3, 17.2.3,
 // 18.2.3, MDN twice), the sections they ask for, the link 18.2.3 and the footer.
+// MDN is read from tools/.cache/mdn-day-28 — the 18 pages of the day at one commit of mdn/content (28.11.2026, the hash
+// is in its file COMMIT), not from the clone of the other runs: that one is of 18.09.2026, and five mistakes it still has
+// were corrected on MDN since (the first version of the lecture called them mistakes of MDN). To get the pages again:
+// https://raw.githubusercontent.com/mdn/content/<COMMIT>/files/en-us/web/javascript/<path>/index.md
 // Playwright comes from NODE_PATH, see the header of tools/check-day.sh.
 const { chromium } = require('playwright');
 const builtSite = require('../../lib/site.cjs'); // the built site (site/out) — stage 4 of the move to Next.js
 const path = require('node:path');
 const fs = require('node:fs');
-const { execFileSync } = require('node:child_process');
 
 const ROOT = path.join(__dirname, '../../..');
-const MDN_GIT = path.join(ROOT, 'tools/.cache/mdn-content.git');
+const MDN_DIR = path.join(ROOT, 'tools/.cache/mdn-day-28');
 const DAY = path.join(ROOT, 'advanced/day-28');
 const DAY22 = path.join(ROOT, 'advanced/day-22');
 const SPEC = path.join(ROOT, 'tools/.cache/ecma402-2026.html');
@@ -284,7 +287,23 @@ console.log(units.every((u) => rtf.format(2, u) === rtf.format(2, u + "s")), "|"
 const d = (s) => Temporal.PlainDate.from(s);
 console.log(d("2026-11-28").dayOfWeek, d("2026-12-08").weekOfYear - d("2026-11-28").weekOfYear, d("2026-11-28").until(d("2027-01-15")).toString());
 console.log([err(() => Intl.PluralRules("ru")), err(() => new Intl.PluralRules("ru", { type: "plural" })), err(() => new Intl.PluralRules("ru").select(21n)), err(() => new Intl.PluralRules("ru").selectRange(1)), err(() => new Intl.ListFormat("ru").format([1, 2, 3])), err(() => new Intl.ListFormat("ru", "long")), err(() => rtf.format(1, "Day")), err(() => rtf.format(NaN, "day"))].join(" | "));
-console.log(new Intl.RelativeTimeFormat("tk").resolvedOptions().locale, JSON.stringify(Intl.RelativeTimeFormat.supportedLocalesOf(["tk"])), JSON.stringify(Intl.ListFormat.supportedLocalesOf(["tk"])), JSON.stringify(Intl.PluralRules.supportedLocalesOf(["tk"])));`), { lines: 18 });
+console.log(new Intl.RelativeTimeFormat("tk").resolvedOptions().locale, JSON.stringify(Intl.RelativeTimeFormat.supportedLocalesOf(["tk"])), JSON.stringify(Intl.ListFormat.supportedLocalesOf(["tk"])), JSON.stringify(Intl.PluralRules.supportedLocalesOf(["tk"])));
+let off = 0, phrases = 0;
+for (let k = -30000; k <= 30000; k++) {
+  const v = k / 10000, phrase = [-200, -100, 0, 100, 200].includes(Math.trunc(v * 100 + (v < 0 ? -0.5 : 0.5)));
+  if (phrase) phrases++;
+  if ((auto.format(v, "day") !== rtf.format(v, "day")) !== phrase) off++;
+}
+console.log(off, phrases);
+const nEven = new Intl.NumberFormat("ru", { roundingMode: "halfEven" }), nUp = new Intl.NumberFormat("ru");
+let differ = 0, even = 0, up = 0;
+for (let k = 1; k <= 20000; k++) {
+  const v = k / 10000, e = nEven.format(v), u = nUp.format(v);
+  if (e === u) continue;
+  const got = rtf.formatToParts(v, "day").filter((p) => p.unit).map((p) => p.value).join("");
+  differ++; if (got === e) even++; if (got === u) up++;
+}
+console.log(differ, even, up, nUp.resolvedOptions().roundingMode);`), { lines: 20 });
   const F = (i) => facts[i] ?? '';
   check(F(0) === 'true true true true'
     && lectureText.includes('У русского четыре категории: one — 1, 21, 101, но не 11; few — 2–4, 22–24; many — 0, 5–20, 25; other — дроби, «1,5 урока».'),
@@ -299,10 +318,10 @@ console.log(new Intl.RelativeTimeFormat("tk").resolvedOptions().locale, JSON.str
   check(F(4) === 'true one' && lectureText.includes('Число кончается на 1, и по тексту ответ — one: «…001 урок».')
     && lectureText.includes('строка прошла через обычное число и стала 1e21'),
   `lecture 5: Number(big) is 1e21, an exact number ending in …001 (1000000000000001) is one ${JSON.stringify(F(4))}`);
-  check(F(5) === 'one,few,many,other true' && lectureText.includes('пример MDN к resolvedOptions печатает старый порядок ["few", "many", "one", "other"]'),
-    `lecture 6: pluralCategories go in the order zero, one, two, few, many, other (uk: one,few,many,other), not as the MDN example ${JSON.stringify(F(5))}`);
-  check(F(6) === 'zero,one,two,few,many other' && lectureText.includes('страница select после пяти примеров говорит') && lectureText.includes('шестая, other, — у сотни'),
-    `lecture 6: the five Arabic examples of MDN (0, 1, 2, 6, 18) give five categories, 100 is the sixth, other ${JSON.stringify(F(6))}`);
+  check(F(5) === 'one,few,many,other true' && lectureText.includes('pluralCategories идут в порядке zero, one, two, few, many, other (17.3.2, шаг 4)'),
+    `lecture 6: pluralCategories go in the order zero, one, two, few, many, other (uk: one,few,many,other) ${JSON.stringify(F(5))}`);
+  check(F(6) === 'zero,one,two,few,many other' && lectureText.includes('шестая, other, — у сотни'),
+    `lecture 6: the Arabic examples of MDN — 0, 1, 2, 6, 18 give five categories, 100 is the sixth, other ${JSON.stringify(F(6))}`);
   check(F(7) === '0th 1st 2nd 3rd 4th 11th 21st 42nd 103rd' && lectureText.includes('Пример MDN — английские окончания.'),
     `lecture 6: the ordinals of the MDN example come out as MDN prints them ${JSON.stringify(F(7))}`);
   check(F(8) === 'true true' && lectureText.includes('По-русски форму диапазона решает конец; обратный диапазон 5–1 текст не запрещает.'),
@@ -334,6 +353,14 @@ console.log(new Intl.RelativeTimeFormat("tk").resolvedOptions().locale, JSON.str
   check(F(17) === 'ru-RU [] [] ["tk"]' && lectureText.includes('Как узнать, что "tk" у RelativeTimeFormat подменён?')
     && flat(builtSite.htmlOfFile(path.join(DAY, 'lecture.html'))).includes('resolvedOptions().locale — язык браузера, а supportedLocalesOf(["tk"]) — пустой массив.'),
     `lecture, selfcheck 4: "tk" at RelativeTimeFormat (and ListFormat) — the language of the browser and an empty supportedLocalesOf; PluralRules has tk ${JSON.stringify(F(17))}`);
+
+  check(/^0 \d+$/.test(F(18)) && Number(F(18).split(' ')[1]) > 0 && lectureText.includes('Chrome же ищет фразу по значению, округлённому до сотых: 1.004 — «завтра», 1.006 — число.'),
+    `lecture 14: Chrome looks for the phrase by the value rounded to hundredths — 60 001 values from -3 to 3, none differs (differ, phrases: ${F(18)})`);
+  {
+    const [differ, even, up, mode] = F(19).split(' ');
+    check(Number(differ) > 0 && even === differ && up === '0' && mode === 'halfExpand' && lectureText.includes('И печатает число с halfEven, а обычный NumberFormat (18.1.1, шаг 16) — с halfExpand.'),
+      `lecture 14: RelativeTimeFormat prints with halfEven wherever it differs from the halfExpand of NumberFormat (values ${differ}, halfEven ${even}, halfExpand ${up})`);
+  }
 
   // section 16: the Turkmen templates are those of CLDR — the Intl of this process (Node with full ICU) has tk
   {
@@ -451,7 +478,9 @@ console.log([0, 5, 90, 1500, 4320].map(lastSeen).join(" | "), "|", new Intl.Rela
   const f = (id) => flat(clause(spec, id));
   const num = (id) => (clause(spec, id).match(/<span class="secnum">([^<]+)<\/span>/) || [])[1];
   const at = (id, needle) => stepPaths(clause(spec, id), needle);
-  const mdn = (p) => execFileSync('git', ['-C', MDN_GIT, 'show', `HEAD:files/en-us/web/javascript/${p.toLowerCase()}/index.md`], { encoding: 'utf8' });
+  const mdn = (p) => fs.readFileSync(path.join(MDN_DIR, p.toLowerCase(), 'index.md'), 'utf8');
+  const mdnCommit = fs.readFileSync(path.join(MDN_DIR, 'COMMIT'), 'utf8').trim();
+  console.log(`MDN ${mdnCommit}`);
   const plain = (md) => md.replace(/\n[ \t]*\/\/ /g, ' ').replace(/\{\{\w+\("[^"]*",\s*"([^"]+)"[^)]*\)\}\}/g, '$1').replace(/\{\{\w+\("([^"]+)"\)\}\}/g, '$1').replace(/\[([^\]]+)\]\([^)]+\)/g, '$1')
     .replace(/`/g, '').replace(/\*\*/g, '').replace(/\b_([^_]+)_\b/g, '$1').replace(/\s+/g, ' ');
   const mdRows = fs.readFileSync(path.join(ROOT, 'docs/coverage/mdn-javascript.csv'), 'utf8').split('\n').map(csvLine);
@@ -490,18 +519,20 @@ console.log([0, 5, 90, 1500, 4320].map(lastSeen).join(" | "), "|", new Intl.Rela
     const fromMdn = [
       ['MDN: методы возвращают «a tag that represents the plural form of a single or a range of numbers, cardinal or ordinal»', 'PluralRules', 'return a tag that represents the plural form of a single or a range of numbers, cardinal or ordinal'],
       ['MDN: «Intl.PluralRules() can only be constructed with new»', 'PluralRules/PluralRules', 'Intl.PluralRules() can only be constructed with new'],
-      ['Страница MDN о конструкторе notation не знает: «These options are interpreted as if the notation option from Intl.NumberFormat is "standard" and style is "decimal"»', 'PluralRules/PluralRules',
-        'These options are interpreted as if the notation option from Intl.NumberFormat is "standard" and style is "decimal"'],
-      ['страница select после пяти примеров говорит «Note that Arabic has 5 forms for cardinal numbers, as shown»', 'PluralRules/select', 'Note that Arabic has 5 forms for cardinal numbers, as shown'],
+      ['MDN: «The notation option affects the plural form used because it may introduce wording differences in context»', 'PluralRules/PluralRules',
+        'The notation option affects the plural form used because it may introduce wording differences in context'],
+      ['MDN обещает то же, что текст: «select() uses the exact value that the string represents, avoiding loss of precision»', 'PluralRules/select',
+        'select() uses the exact value that the string represents, avoiding loss of precision during implicit conversion to a number'],
+      ['MDN: «Note that Arabic has 6 forms for cardinal numbers, as shown»', 'PluralRules/select', 'Note that Arabic has 6 forms for cardinal numbers, as shown'],
       ['MDN описывает Chrome: «In English there is only one plural form, such as "1–10 apples", and the method will return other»', 'PluralRules/selectRange',
         'In English there is only one plural form, such as "1–10 apples", and the method will return other'],
-      ['MDN в разделе «Unit formatting» ошибается: «Use style: "unit" to format the list items as a compound unit»', 'ListFormat/ListFormat', '### Unit formatting Use style: "unit" to format the list items as a compound unit'],
+      ['Это значение type, а не style; MDN: «Use type: "unit" to format the list items as a compound unit»', 'ListFormat/ListFormat', '### Unit formatting Use type: "unit" to format the list items as a compound unit'],
       ['британский — нет (раздел MDN «Oxford comma»)', 'ListFormat/ListFormat', '### Oxford comma'],
       ['MDN: «this is for programmatic usage and is not localized»', 'RelativeTimeFormat/formatToParts', 'this is for programmatic usage and is not localized'],
       ['MDN: «When the value is 0, the output may be dependent on the unit»', 'RelativeTimeFormat/RelativeTimeFormat', 'When the value is 0, the output may be dependent on the unit'],
     ];
     const lostMdn = fromMdn.filter(([inLecture, p, quote]) => !lt.includes(tight(inLecture)) || !tight(M[G + p] ?? '').includes(tight(quote))).map(([, p, quote]) => `${p} «${quote.slice(0, 30)}»`);
-    check(lostMdn.length === 0, `quotes: ${fromMdn.length} quotes the lecture gives to MDN stand in their places and on their pages (PluralRules, PluralRules() twice, select, selectRange, ListFormat() twice, RelativeTimeFormat formatToParts and constructor): ${lostMdn.join(' | ') || 'all'}`);
+    check(lostMdn.length === 0, `quotes: ${fromMdn.length} quotes the lecture gives to MDN stand in their places and on their pages (PluralRules, PluralRules() twice, select twice, selectRange, ListFormat() twice, RelativeTimeFormat formatToParts and constructor): ${lostMdn.join(' | ') || 'all'}`);
   }
 
   // the notes: their English quotes are in the corpus (with the outputs of the homework), the ones of ECMA-402 and MDN in
@@ -527,9 +558,9 @@ console.log([0, 5, 90, 1500, 4320].map(lastSeen).join(" | "), "|", new Intl.Rela
       ...nFromMdn.filter(([inNotes, p, quote]) => !ns.includes(tight(inNotes)) || !tight(M[G + p] ?? '').includes(tight(quote))).map(([, p, quote]) => `${p} «${quote.slice(0, 30)}»`)];
     check(nquotes.length === 8 && nmissing.length === 0 && nlost.length === 0,
       `student: ${nquotes.length} English quotes of the notes in ECMA-402, MDN or the output of Chrome (not found: ${nmissing.join(' | ') || 'none'}); the 3 of ECMA-402 (16.5.16, 14.2.3, 14.5.2) and the 3 of MDN (PluralRules(), RelativeTimeFormat() and formatToParts) in their places (lost: ${nlost.join(' | ') || 'none'})`);
-    check(hasAll(notesText, ['но об опции notation страница не знает', 'MDN ошибается дважды: unit — значение type, а не style, и у en-GB в formatToParts — " and ", а не ", and ".',
-      'а select в Chrome делает ToNumber: BigInt — TypeError, длинная строка теряет цифры', 'Chrome сначала округляет — в auto передавайте целые', 'после числа существительное не меняется: «5 sapak»']),
-    'student: what the notes retell — the MDN errors (notation, unit, en-GB), the three places where Chrome differs, the Turkmen noun (checked above for the lecture)');
+    check(hasAll(notesText, ['Давайте правилам те же опции цифр и notation, что и форматировщику', 'unit — значение type, а не style; у en-GB запятой перед союзом нет: последний разделитель — " and ".',
+      'а select в Chrome делает ToNumber: BigInt — TypeError, длинная строка теряет цифры', 'Chrome ищет её по сотым, а число печатает с halfEven — в auto передавайте целые', 'после числа существительное не меняется: «5 sapak»']),
+    'student: what the notes retell — notation, unit, en-GB, the places where Chrome differs, the Turkmen noun (checked above for the lecture)');
     const table = ['17.1.1: 1, 3, 7, 9–13', '17.3.3: 3; 17.5.2: 1–4, 10', '17.3.2: 4', '17.3.4: 3; 17.5.4: 1, 4', '14.1.1: 1, 3, 7, 9, 13', '14.5.2: 2, 3, 5, 7', '14.5.5: 1, 4.c',
       '18.1.1: 1, 3, 10, 12, 16–17', '18.3.3: 3, 4', '18.5.2: 1, 2, 7.a, 8, 11–12', '| 18.5.1 |', '(16.5.16)', '(14.2.3)', 'По шагу 7.a'];
     const notesSrc = fs.readFileSync(path.join(DAY, 'student.mdx'), 'utf8');
@@ -587,32 +618,38 @@ console.log([0, 5, 90, 1500, 4320].map(lastSeen).join(" | "), "|", new Intl.Rela
     'tasks: the footer names the MDN pages and ECMA-402 2026; MDN is linked once');
   }
 
-  // the MDN texts the lecture retells — its five errors among them
+  // the MDN texts the lecture retells (MDN of 28.11.2026); the five places MDN has corrected since September are no longer
+  // called mistakes on any page of the day
   {
     const ctor = md[`${G}PluralRules/PluralRules`];
-    check(!/- `notation`|compactDisplay/.test(ctor) && ctor.includes('- `minimumIntegerDigits`')
-      && lectureText.includes('Страница MDN о конструкторе notation не знает'),
-    'MDN PluralRules(): the options list has no notation and no compactDisplay — Chrome and 17.1.1 (steps 9–12) read them; the lecture says so');
-    check(md[`${G}PluralRules/resolvedOptions`].includes('// Expected output: Array ["few", "many", "one", "other"]') && md[`${G}PluralRules/resolvedOptions`].includes('new Intl.PluralRules("uk")')
+    check(/- `notation`/.test(ctor) && /- `compactDisplay`/.test(ctor) && ctor.includes('- `minimumIntegerDigits`') && hasAll(ctor, ['// 1 000 000 de croissants', '// 1,1 million de croissants']),
+      'MDN PluralRules(): notation and compactDisplay are in the list of options, with the French example — as the lecture says');
+    check(md[`${G}PluralRules/resolvedOptions`].includes('// Expected output: Array ["one", "few", "many", "other"]') && md[`${G}PluralRules/resolvedOptions`].includes('new Intl.PluralRules("uk")')
       && hasNows(f('sec-intl.pluralrules.prototype.resolvedoptions'), ['sorted according to the following order: "zero", "one", "two", "few", "many", "other"']),
-    'MDN PluralRules resolvedOptions: the uk example prints the old order few, many, one, other; 17.3.2 sorts zero … other');
+    'MDN PluralRules resolvedOptions: the uk example is in the order of 17.3.2');
     const sel = md[`${G}PluralRules/select`];
-    check(M[`${G}PluralRules`].includes('and Arabic has six!') && ['pr.select(0); // \'zero\'', 'pr.select(1); // \'one\'', 'pr.select(2); // \'two\'', 'pr.select(6); // \'few\'', 'pr.select(18); // \'many\''].every((s) => sel.includes(s))
-      && (sel.match(/^pr\.select\(/gm) || []).length === 5,
-    'MDN PluralRules: the main page says Arabic has six forms, select shows five examples (0, 1, 2, 6, 18) and says five');
+    check(M[`${G}PluralRules`].includes('and Arabic has six!') && ["pr.select(0); // 'zero'", "pr.select(1); // 'one'", "pr.select(2); // 'two'", "pr.select(6); // 'few'", "pr.select(18); // 'many'", "pr.select(100); // 'other'"].every((s) => sel.includes(s))
+      && (sel.match(/^pr\.select\(/gm) || []).length === 6,
+    'MDN PluralRules: the main page and select agree on six Arabic forms, the sixth is 100');
     const main = md[`${G}ListFormat`];
     const parts = md[`${G}ListFormat/formatToParts`];
     const lfc = md[`${G}ListFormat/ListFormat`];
-    check(/new Intl\.ListFormat\("en-GB", \{\s+style: "long",\s+type: "conjunction",\s+\}\)\.formatToParts\(list\)[^]*?\/\/ +\{ "type": "literal", "value": ", and " \}/.test(main)
-      && /new Intl\.ListFormat\("en-GB", \{[^]*?\/\/ +\{ "type": "literal", "value": " and " \}/.test(parts),
-    'MDN ListFormat: the main page prints ", and " for en-GB in formatToParts, the formatToParts page " and "');
+    check(/new Intl\.ListFormat\("en-GB", \{\s+style: "long",\s+type: "conjunction",\s+\}\)\.formatToParts\(list\)[^]*?\/\/ +\{ "type": "literal", "value": " and " \}/.test(main)
+      && /new Intl\.ListFormat\("en-GB", \{[^]*?\/\/ +\{ "type": "literal", "value": " and " \}/.test(parts) && lectureText.includes('последний разделитель en-GB — " and "'),
+    'MDN ListFormat: both formatToParts examples give " and " for en-GB, as the lecture and Chrome');
     const unitSection = lfc.slice(lfc.indexOf('### Unit formatting'), lfc.indexOf('### Short and narrow style'));
-    check(unitSection.includes('Use `style: "unit"` to format the list items as a compound unit') && unitSection.includes('new Intl.ListFormat("en-US", { type: "unit" })') && !unitSection.includes('{ style: "unit"')
+    check(unitSection.includes('new Intl.ListFormat("en-US", { type: "unit" })') && !unitSection.includes('style: "unit" to')
       && hasNows(f('sec-Intl.ListFormat'), ['GetOption (options, "type", string, « "conjunction", "disjunction", "unit" », "conjunction")', 'GetOption (options, "style", string, « "long", "short", "narrow" », "long")']),
-    'MDN ListFormat(): "Unit formatting" says style: "unit", its code passes type: "unit"; in 14.1.1 unit is a value of type, not of style');
+    'MDN ListFormat(): "Unit formatting" and its code pass type: "unit"; in 14.1.1 unit is a value of type, not of style');
     check(lfc.includes('the `en-US` locale uses the Oxford comma, while the `en-GB` locale does not') && lfc.includes('console.log(formatter.format(words));\n// fuerte e indomable') && lfc.includes('// indomable y fuerte')
       && M[`${G}PluralRules`].includes('formatOrdinals(103); // \'103rd\'') && M[`${G}PluralRules`].includes('["few", "rd"]'),
     'MDN: the Oxford comma of en-US and not of en-GB, the Spanish e/y example, the English ordinals with their suffixes');
+    const stale = ['MDN ошибается', 'ошибается', 'не знает: «These', 'страница не знает', 'старый порядок', 'has 5 forms', 'Use style: "unit"', 'These options are interpreted as if', 'как при печати', 'Chrome сначала округляет', 'нет notation'];
+    const back = [['lecture', lectureText], ['student', notesText], ['tasks', tasksText]].flatMap(([p, x]) => stale.filter((s) => x.includes(s)).map((s) => `${p}: ${s}`));
+    check(/^[0-9a-f]{40} 2026-11-28T/.test(mdnCommit) && back.length === 0, `no page of the day repeats what MDN has corrected or the wrong rule of rounding: ${back.join(' | ') || 'none'}`);
+    check(hasNows(f('sec-Intl.RelativeTimeFormat'), ['Let nfOptions be OrdinaryObjectCreate (null). Perform ! CreateDataPropertyOrThrow (nfOptions, "numberingSystem", relativeTimeFormat.[[NumberingSystem]]).', '[[NumberFormat]] be ! Construct (%Intl.NumberFormat%, « locale, nfOptions »)'])
+      && hasNows(f('sec-setnfdigitoptions'), ['Let roundingMode be ? GetOption (options, "roundingMode", string,', '"halfExpand")']),
+    'ECMA-402: 18.1.1 gives NumberFormat only the numbering system, so its rounding is the default of 16.1.2, halfExpand');
   }
 
   // the steps the lecture names

@@ -14,7 +14,8 @@
 // style "unit" joined by ListFormat, the ten units in the order of table 20 with their display, what numeric hours do to
 // minutes and seconds (and what MDN says), fractions and trunc, no carry, separators, every kind of value format takes or
 // refuses and that the texts of its errors are those of Temporal.Duration.from, the minus of the first part, the
-// supported languages without words (uz, kk, az; in a Russian and in an English browser), graphemes against code points,
+// supported languages without words (uz, kk, az; in a Russian and in an English browser) — of 18 252 codes uz names only
+// itself, graphemes against code points,
 // Segments and its iterator, isWordLike, boundaries that differ between Chrome and Node, the error table holds the
 // messages of Chrome; the Turkmen names and units of section 16 are those of CLDR — the Intl of Node with full ICU (this
 // process); the numbers and words of the three schemes; every English quote of the lecture («…») is in the clauses of
@@ -427,7 +428,7 @@ console.log(Object.getOwnPropertyNames(Intl).filter((k) => /^[A-Zv]/.test(k) && 
   check(F(18) === 'true true 2m 5m 1 hr, 46 min, 40 sec | 1 heure, 46 minutes et 40 secondes' && says('В narrow месяцы и минуты — одна буква «m».', 'Chrome 158 — запятые'),
     `lecture 11: the literals are those of ListFormat with type "unit", digital joins days as short; narrow m twice; en short with commas, fr-FR as MDN prints it ${JSON.stringify(F(18))}`);
   check(F(19) === 'tk001,uz111,kk111,az111,tr111,fa111 1 час, 30 минуты | 1 час, 30 минуты | 1 час, 30 минуты | tk,tk,tk Туркменистан,Туркменистан,Туркменистан other many'
-    && says('С tk честно: языка нет, ответил язык браузера. С uz хуже: supportedLocalesOf и locale говорят «есть», а слов в Chrome нет, и он взял слова языка браузера — русские, но с узбекским правилом числа, поэтому «30 минуты».',
+    && says('С tk честно: языка нет, ответил язык браузера. С uz хуже: supportedLocalesOf и locale говорят «есть», а слов в Chrome, кроме собственного имени «o‘zbek», нет, и он взял слова языка браузера — русские, но с узбекским правилом числа, поэтому «30 минуты».',
       'Segmenter — единственный из трёх, кто знает tk'),
   `lecture 12, 16: tk only in Segmenter; uz (kk, az too) is in every list but prints Russian words with its own plural rule — other, not many ${JSON.stringify(F(19))}`);
   check(F(20) === '8/4/2 2/2/1 2/2/1 2 true false true 0,4'
@@ -457,6 +458,24 @@ console.log(Object.getOwnPropertyNames(Intl).filter((k) => /^[A-Zv]/.test(k) && 
     const en = await runFolder(b, page('console.log(new Intl.DurationFormat("uz", { style: "long" }).format({ hours: 1, minutes: 30 }), "|", new Intl.DisplayNames("uz", { type: "region" }).of("TM"), "|", new Intl.DurationFormat("tk").resolvedOptions().locale, "|", new Intl.DurationFormat("uz").resolvedOptions().locale);'), { lines: 1, locale: 'en-US' });
     check(same(en, ['1 hour, 30 minutes | Turkmenistan | en-US | uz']) && says('В браузере с английским вышло бы «1 hour, 30 minutes».'),
       `lecture 12: in an English browser "uz" prints English words and still calls itself uz, "tk" is en-US ${JSON.stringify(en)}`);
+  }
+
+  // section 12, cheatsheet: of all the words of "uz" Chrome keeps one, the own name of the language
+  {
+    const code = `const name = (l, c) => new Intl.DisplayNames(l, { type: "language", fallback: "none" }).of(c);
+const abc = [..."abcdefghijklmnopqrstuvwxyz"], found = [];
+let codes = 0;
+for (const x of abc) for (const y of abc) for (const z of ["", ...abc]) { codes++; if (name("uz", x + y + z) !== undefined) found.push(x + y + z + "=" + name("uz", x + y + z)); }
+const other = ["script Latn", "script Cyrl", "calendar gregory", "calendar persian"].filter((s) => { const [type, c] = s.split(" "); return new Intl.DisplayNames("uz", { type, fallback: "none" }).of(c) !== undefined; });
+const unit = (l, u, n) => new Intl.NumberFormat(l, { style: "unit", unit: u, unitDisplay: "long" }).formatToParts(n).find((p) => p.type === "unit").value;
+const own = new Intl.NumberFormat().resolvedOptions().locale;
+const borrowed = ["year", "month", "week", "day", "hour", "minute", "second", "millisecond"].every((u) => unit("uz", u, 1) === unit(own, u, 1));
+const regions = ["UZ", "TM", "US", "TR"].every((c) => new Intl.DisplayNames("uz", { type: "region" }).of(c) === new Intl.DisplayNames(own, { type: "region" }).of(c));
+console.log(codes, found.join(), other.length, borrowed, regions, name("uz", "uz-Cyrl"), name("ru", "uz"));`;
+    const out = [(await runFolder(b, page(code), { lines: 1 })).join(LF), (await runFolder(b, page(code), { lines: 1, locale: 'en-US' })).join(LF)];
+    check(same(out, Array(2).fill('18252 uz=o‘zbek,uzb=o‘zbek,uzn=o‘zbek 0 true true undefined узбекский'))
+      && says('а слов в Chrome, кроме собственного имени «o‘zbek», нет') && js.find((x) => x.cheat).code.includes('uz «есть», но из слов — только имя «o‘zbek»: проверяйте текст'),
+    `lecture 12, cheatsheet: "uz" has one word of its own, «o‘zbek» (18 252 codes of languages), no name of a script or a calendar; its units and countries are those of the browser, Russian and English ${JSON.stringify(out)}`);
   }
 
   // section 15: the boundaries of Node with full ICU (this process) differ from those of Chrome
@@ -675,7 +694,7 @@ console.log(all.filter((l) => !hasWords(l)).join(), all.length > 50);`;
     // an English quote: starts with a Latin letter, has no Cyrillic and is longer than three letters
     const quotes = [...lectureText.matchAll(/«([A-Za-z][^»]*)»/g)].map((m) => tight(m[1])).filter((x) => !/[а-яё]/i.test(x) && x.length > 3);
     const missing = quotes.filter((x) => !corpus.includes(x));
-    check(quotes.length === 13 && missing.length === 0, `quotes: ${quotes.length} English quotes of the lecture, not found in ECMA-402 (the clauses of the day), the 19 MDN pages, the output of Chrome or the code: ${missing.join(' | ') || 'none'}`);
+    check(quotes.length === 15 && missing.length === 0, `quotes: ${quotes.length} English quotes of the lecture, not found in ECMA-402 (the clauses of the day), the 19 MDN pages, the output of Chrome or the code: ${missing.join(' | ') || 'none'}`);
     const fromMdn = [
       ['шаги 8–9 — type, без него TypeError (MDN: «Thrown if options.type is not provided»)', 'DisplayNames/DisplayNames', 'TypeError - : Thrown if options.type is not provided'],
       ['MDN: «fallback is only used if code is structurally valid»', 'DisplayNames/of', 'fallback is only used if code is structurally valid'],

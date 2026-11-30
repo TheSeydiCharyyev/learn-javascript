@@ -22,7 +22,11 @@
 // stand in their places and on their own page; the texts of ECMA-402, MDN and the Temporal proposal it retells; every step
 // and section number it names; the days it points to say what it says; the reference table holds all 90 rows of the day's
 // plan (71 of ECMA-402, 19 of MDN) with their marks and titles, every anchor exists and every link whose text starts with
-// a number names the section of that number; the footer.
+// a number names the section of that number; the footer. The notes: each of their 3 blocks prints what the comments of its
+// console.log lines say; homework 1 — five outputs to predict; 2 — five errors with the texts of Chrome and their steps;
+// 3 — the reference lessonTime(minutes, lang) in three languages, "" for zero and «0 минут»; 4 — the reference
+// textInfo(text, lang); their English quotes (one of ECMA-402, two of MDN in their places), what they retell, the steps of
+// their tables and the footer.
 // MDN is read from tools/.cache/mdn-day-29 — the 19 pages of the day at one commit of mdn/content (29.11.2026, the hash
 // is in its file COMMIT). To get the pages again:
 // https://raw.githubusercontent.com/mdn/content/<COMMIT>/files/en-us/web/javascript/<path>/index.md
@@ -135,6 +139,9 @@ const stepPaths = (html, needle) => {
   const lectureText = await src.evaluate(() => document.querySelector('.container').innerText);
   await src.goto(builtSite.urlOfFile(path.join(DAY22, 'lecture.html')));
   const indexHtml = await src.evaluate(() => [...document.querySelectorAll('pre.code[data-file]')].find((pre) => pre.dataset.file === 'index.html')?.textContent);
+  await src.goto(builtSite.urlOfFile(path.join(DAY, 'student.html')));
+  const notesBlocks = await src.evaluate(() => [...document.querySelectorAll('pre.code')].map((pre) => ({ js: pre.matches('.js'), file: pre.dataset.file || null, code: pre.textContent })));
+  const notesText = await src.evaluate(() => document.querySelector('.container').innerText);
   await ctx0.close();
   // the whole page as text without tags: the answers of the self-check are hidden and have no innerText
   const lectureFlat = flat(builtSite.htmlOfFile(path.join(DAY, 'lecture.html'))).replace(/ :/g, ':');
@@ -343,6 +350,62 @@ console.log(list(eleven).length, clip(eleven, 11) === eleven, clip(nfd, 5) === n
     check(same(extra.slice(2), ['11 true true 10 suw su… 0 true']) && says('«dünýä» в NFD — восемь частей, но пять графем'), `lecture 16: clip keeps the limit in graphemes, count of an empty text is 0 ${JSON.stringify(extra.slice(2))}`);
   }
 
+  // the notes: every console.log line writes its output in its comment
+  {
+    const commented = (code) => code.split(LF).filter((l) => l.includes('console.log(') && l.includes('//'))
+      .map((l) => l.slice(l.lastIndexOf('//') + 2).trim().split(' — ')[0]);
+    check(notesBlocks.length === 3 && notesBlocks.every((x) => x.js && !x.file)
+      && notesText.includes('Блоки конспекта — это main.js в папке дня 22, как в лекции.'),
+    `student: 3 js blocks without a file name, main.js of the folder of day 22 (${notesBlocks.length})`);
+    for (const [i, blk] of notesBlocks.entries()) {
+      const want = commented(blk.code);
+      const out = await runFolder(b, page(blk.code), { lines: want.length });
+      if (!quiet) { console.log(`\n--- student #${i}: ${blk.code.split(LF)[0].slice(0, 70)}`); for (const l of out) console.log(`    > ${l}`); }
+      check(want.length === 3 && same(out, want), `student #${i}: output = comments ${JSON.stringify(out)}`);
+    }
+    // what the comments say after the dash: the experiments of the lecture stand behind it
+    const tails = notesBlocks.flatMap((x) => x.code.split(LF).filter((l) => l.includes('console.log(') && l.includes('//')).map((l) => l.slice(l.lastIndexOf('//')).split(' — ').slice(1).join(' — ')));
+    check(same(tails, ['имя по коду; short короче, если короткое имя есть', 'регистр страны Chrome не приводит, языка — приводит', 'настройки обязательны; код страны — две буквы или три цифры',
+      'часы из минут делает round; минус — только у первой единицы', 'после числовых часов минуты и секунды видны всегда; доли отбрасываются; ноль — пусто', 'у uz слова языка браузера; tk нет; опечатка minute пропала',
+      'части, кодовые точки, графемы; «dünýä» и в NFD — пять графем', 'пробелы и знаки тоже сегменты, слова отбирает isWordLike', 'Segments не массив; вне строки — undefined; «ул.» закончила предложение']),
+    'student: what the nine comments add is what the experiments of the lecture showed');
+  }
+
+  // the notes, homework 1–4: by experiment
+  const homework = [];
+  {
+    const hw1 = await runFolder(b, page(`console.log([new Intl.DisplayNames("ru", { type: "region" }).of("us"), new Intl.DisplayNames("en", { type: "language" }).of("TK"), new Intl.DurationFormat("ru", { style: "long" }).format({ minutes: 125 }), new Intl.DurationFormat("ru", { hours: "numeric", minutesDisplay: "auto", secondsDisplay: "auto" }).format({ hours: 2 }), [...new Intl.Segmenter("ru").segment("ё".normalize("NFD"))].length].join(" | "));`), { lines: 1 });
+    check(same(hw1, ['us | Turkmen | 125 минут | 2 | 1'])
+      && ['new Intl.DisplayNames("ru", { type: "region" }).of("us")', 'new Intl.DisplayNames("en", { type: "language" }).of("TK")', 'new Intl.DurationFormat("ru", { style: "long" }).format({ minutes: 125 })',
+        'new Intl.DurationFormat("ru", { hours: "numeric", minutesDisplay: "auto", secondsDisplay: "auto" }).format({ hours: 2 })', '[...new Intl.Segmenter("ru").segment("ё".normalize("NFD"))].length'].every((s) => notesText.includes(s)),
+    `student homework 1: a region in small letters is its code, a language is not; no carry; numeric hours alone — «2»; ё in NFD is one grapheme ${JSON.stringify(hw1)}`);
+    const hw2 = await runFolder(b, page(`const run = (f) => { try { f(); return "ok"; } catch (e) { return e.name + ": " + e.message; } };
+console.log([run(() => new Intl.DisplayNames("ru", {})), run(() => new Intl.DisplayNames("ru", { type: "currency" }).of("TM")), run(() => new Intl.DurationFormat("ru", { minutes: "2-digit", seconds: "long" })), run(() => new Intl.DurationFormat("ru").format({ hours: 1, minutes: -5 })), run(() => new Intl.Segmenter("ru", { granularity: "char" }))].join(" | "));`), { lines: 1 });
+    check(same(hw2, ['TypeError: invalid_argument | RangeError: invalid_argument | RangeError: Invalid object : #<Object> | RangeError: Temporal error: Duration was not valid. | RangeError: Value char out of range for Intl.Segmenter options property granularity'])
+      && ['new Intl.DisplayNames("ru", {})', 'new Intl.DisplayNames("ru", { type: "currency" }).of("TM")', 'new Intl.DurationFormat("ru", { minutes: "2-digit", seconds: "long" })', 'new Intl.DurationFormat("ru").format({ hours: 1, minutes: -5 })', 'new Intl.Segmenter("ru", { granularity: "char" })'].every((s) => notesText.includes(s)),
+    `student homework 2: five errors — 12.1.1 step 9, 12.5.1 step 7, 13.5.6.2 step 3, 13.5.3 step 24, 19.1.1 step 8 with 9.2.11 step 5 ${JSON.stringify(hw2)}`);
+    const hw3 = await runFolder(b, page(`function lessonTime(minutes, lang) {
+  const d = Temporal.Duration.from({ minutes }).round({ largestUnit: "hours" });
+  if (lang === "tk") return [[d.hours, "sagat"], [d.minutes, "minut"]].filter(([n]) => n).map((p) => p.join(" ")).join(", ");
+  return new Intl.DurationFormat(lang, { style: "long" }).format(d);
+}
+console.log(["ru", "en", "tk"].map((l) => [45, 90, 120].map((m) => "«" + lessonTime(m, l) + "»").join(", ")).join("; "));
+console.log(JSON.stringify(lessonTime(0, "ru")) + " | " + new Intl.DurationFormat("ru", { style: "long", minutesDisplay: "always" }).format({ minutes: 0 }) + " | " + new Intl.DurationFormat("ru", { style: "long", minutesDisplay: "always" }).format({ hours: 2 }));`), { lines: 2 });
+    check(same(hw3, ['«45 минут», «1 час 30 минут», «2 часа»; «45 minutes», «1 hour, 30 minutes», «2 hours»; «45 minut», «1 sagat, 30 minut», «2 sagat»', '"" | 0 минут | 2 часа 0 минут'])
+      && notesText.includes('минуты — в Temporal.Duration, часы — через round, вывод — через DurationFormat, для tk — своя таблица.') && notesText.includes(`Проверьте 45, 90 и 120: ${hw3[0]}.`) && notesText.includes('Что выйдет для 0 и как получить «0 минут»?'),
+    `student homework 3: the reference lessonTime in three languages; zero is "", minutesDisplay: "always" prints «0 минут» (and «2 часа 0 минут») ${JSON.stringify(hw3)}`);
+    const hw4 = await runFolder(b, page(`function textInfo(text, lang) {
+  const seg = (granularity) => Array.from(new Intl.Segmenter(lang, { granularity }).segment(text));
+  return { graphemes: seg("grapheme").length, words: seg("word").filter((x) => x.isWordLike).length };
+}
+const emoji = String.fromCodePoint(0x1F44D, 0x1F3FD, 0x1F1F9, 0x1F1F2);
+console.log(["Salam, dünýä!", emoji + " suw", "dünýä".normalize("NFD"), ""].map((t) => Object.values(textInfo(t, "tk")).join(" и ")).join(" | ") + " | " + "dünýä".normalize("NFD").length + " | " + textInfo(emoji, "tk").words);`), { lines: 1 });
+    check(same(hw4, ['13 и 2 | 6 и 1 | 5 и 1 | 0 и 0 | 8 | 0'])
+      && notesText.includes('которая вернёт { graphemes, words }.') && notesText.includes('Проверьте «Salam, dünýä!» (13 и 2), «👍🏽🇹🇲 suw» (6 и 1), "dünýä".normalize("NFD") (5 и 1) и пустую строку (0 и 0). Почему length третьей строки — 8, а во второй одно слово?'),
+    `student homework 4: the reference textInfo — graphemes and words; NFD has eight units, an emoji is not word-like ${JSON.stringify(hw4)}`);
+    homework.push(...hw1, ...hw2, ...hw3, ...hw4);
+  }
+
   // the schemes: their words and numbers
   {
     const svg = (name) => fs.readFileSync(path.join(DAY, name), 'utf8');
@@ -417,6 +480,50 @@ console.log(list(eleven).length, clip(eleven, 11) === eleven, clip(nfd, 5) === n
     check(lostMdn.length === 0, `quotes: ${fromMdn.length} quotes the lecture gives to MDN stand in their places and on their pages (DisplayNames(), of twice, DurationFormat(), format twice, Segmenter()): ${lostMdn.join(' | ') || 'all'}`);
   }
 
+  // the notes: their English quotes are in the corpus, the ones of ECMA-402 and MDN in their places and their own clause or
+  // page; what they retell; the steps of their tables (the list of steps below holds them); the footer
+  {
+    const ns = tight(notesText);
+    const corpus = tight([...daySpec.map((c) => f(c[0])), ...Object.values(M), ...outputs, ...homework, ...js.map((x) => x.code), ...notesBlocks.map((x) => x.code)].join(' '));
+    const nquotes = [...notesText.matchAll(/«([A-Za-z][^»]*)»/g)].map((m) => tight(m[1])).filter((x) => !/[а-яё]/i.test(x) && x.length > 3);
+    const nmissing = nquotes.filter((x) => !corpus.includes(x));
+    const places = [
+      ['MDN: «fallback is only used if code is structurally valid» — код с ошибкой даёт RangeError всегда.', M[`${G}DisplayNames/of`], 'fallback is only used if code is structurally valid'],
+      ['Не сравнивайте вывод с образцом: «the output may vary between implementations».', M[`${G}DurationFormat/format`], 'However, the output may vary between implementations, even within the same locale'],
+      ['Не сравнивайте вывод с образцом:', M[`${G}DurationFormat/format`], 'You should not compare the results of format() to hardcoded constants'],
+      ['«Boundary determination is implementation-dependent» (19.8.1)', f('sec-findboundary'), 'Note Boundary determination is implementation-dependent'],
+    ];
+    const nlost = places.filter(([inNotes, where, quote]) => !ns.includes(tight(inNotes)) || !tight(where ?? '').includes(tight(quote))).map(([, , quote]) => quote.slice(0, 40));
+    check(nquotes.length === 7 && nmissing.length === 0 && nlost.length === 0,
+      `student: ${nquotes.length} English quotes of the notes in ECMA-402, MDN, the output of Chrome or the code (not found: ${nmissing.join(' | ') || 'none'}); one of ECMA-402 (19.8.1) and two of MDN (of, format) in their places (lost: ${nlost.join(' | ') || 'none'})`);
+    const told = ['Выжимка лекции: DisplayNames — имя по коду, DurationFormat — «1 час 30 минут», Segmenter — графемы, слова, предложения.', 'Intl.DisplayNames называет язык, страну или валюту по коду.', 'Intl.DurationFormat пишет длительность словами или цифрами, но единиц не пересчитывает.', 'Intl.Segmenter делит текст на графемы, слова и предложения.',
+      'По тексту регистр приводят у любого кода, но Chrome 158 приводит только язык и валюту: of("tm") вернёт tm. Код страны передавайте прописными.', 'Имена — из данных языка; туркменских в Chrome нет, таблицу держим сами.',
+      'MDN о minutesDisplay числовых часов не упоминает, а в Chrome и в тексте показ там always.', 'Строку "PT1H30M" Chrome принимает, как в предложении Temporal, по тексту 2026 года это RangeError — передавайте объект.',
+      'Chrome делит «node.js» на два слова, Node 22 — нет, поэтому число слов на странице и на сервере может разойтись.', 'Длину текста для человека считайте графемами: slice режет суррогатные пары, кодовые точки теряют оттенок кожи. Из трёх классов дня tk знает только Segmenter.'];
+    check(told.every((s) => notesText.includes(s)), `student: ${told.length} sentences the notes retell from the lecture (checked above): missing ${told.filter((s) => !notesText.includes(s)).join(' | ') || 'none'}`);
+    const rowsOf = notesText.split(LF).map((l) => l.split('\t').map((x) => x.trim())).filter((r) => r.length === 3 && r[0] !== 'Что');
+    const wantRows = [
+      ['конструктор', '12.1.1: 1, 3, 8–9, 17, 20', 'только с new; настройки обязательны; без type — TypeError; languageDisplay — только для языка'],
+      ['of', '12.3.3: 3, 4, 6–8', 'ToString, проверка и приведение кода, поиск имени, fallback'],
+      ['код', '12.5.1: 1.c, 2.b, 3.e, 4.c, 8', 'iw → he; страна и валюта — прописными, письменность — «Latn», календарь — строчными'],
+      ['конструктор', '13.1.1: 1, 3, 12, 15, 16', 'только с new; ключ nu; style по умолчанию short; десять единиц; fractionalDigits от 0 до 9'],
+      ['единицы', '13.5.6: 2, 3.b, 3.c, 4, 9; 13.5.6.2: 3', 'не названа — auto, названа — always; после числа — только числа, иначе RangeError'],
+      ['аргумент', '13.5.3: 1.a, 1.b, 23, 24; 13.5.2: 2', 'объект; поля — целые, одного знака; нет ни одного — TypeError'],
+      ['печать', '13.5.15: 4.g, 4.h.iii; 13.5.12: 15.a', 'слова — NumberFormat, цифры — FormatNumericUnits, склейка — ListFormat с type: "unit"'],
+      ['конструктор', '19.1.1: 1, 4, 8', 'только с new; опции — только объект; ключей нет; grapheme, word, sentence'],
+      ['segment', '19.3.3: 3, 4', 'ToString и объект Segments; каждый обход — новый итератор'],
+      ['containing', '19.5.2.1: 6–9', 'индекс части — ToIntegerOrInfinity; границы назад и вперёд'],
+      ['данные', '19.7.1: 10', 'segment, index, input; isWordLike — только у слов'],
+    ];
+    const badRows = wantRows.filter((r, i) => !same(rowsOf[i], r)).map((r) => r.slice(0, 2).join(' '));
+    check(rowsOf.length === 11 && badRows.length === 0, `student: the 11 rows of its three tables — the steps of the lecture and what they do: ${badRows.join(' | ') || 'all'}`);
+    const notesHtml = builtSite.htmlOfFile(path.join(DAY, 'student.html'));
+    const nFooter = notesHtml.slice(notesHtml.indexOf('<div class="sources">'));
+    check(['Intl.DisplayNames, Intl.DurationFormat, Intl.Segmenter и их методы', 'спецификация <a href="https://tc39.es/ecma402/2026/">ECMA-402 2026</a>', 'Mozilla Contributors'].every((s) => nFooter.includes(s))
+      && (notesHtml.match(/developer\.mozilla\.org/g) || []).length === 1 && !/tc39\.es\/ecma402\/2026\/#/.test(notesHtml),
+    'student: the footer names the MDN pages and ECMA-402 2026; MDN is linked once; section numbers without links');
+  }
+
   // the MDN texts the lecture retells (MDN of 29.11.2026)
   {
     const of = md[`${G}DisplayNames/of`];
@@ -435,7 +542,7 @@ console.log(list(eleven).length, clip(eleven, 11) === eleven, clip(nfd, 5) === n
       && M[`${G}Segmenter/segment/Segments/containing`].includes('If the value is omitted, it defaults to 0'),
     'MDN: 编 and 程 are two segments, the Japanese text as in section 15, containing() without an index is containing(0)');
     const stale = ['MDN ошибается', 'страница не знает', 'на MDN ошибка', 'русскими словами'];
-    const back = stale.filter((s) => lectureText.includes(s) || lectureFlat.includes(s));
+    const back = stale.filter((s) => lectureText.includes(s) || lectureFlat.includes(s) || notesText.includes(s));
     check(/^[0-9a-f]{40} 2026-11-29T/.test(mdnCommit) && back.length === 0, `MDN is the pinned copy of 29.11.2026; no phrase the lecture must not have: ${back.join(' | ') || 'none'}`);
   }
 
@@ -457,6 +564,10 @@ console.log(list(eleven).length, clip(eleven, 11) === eleven, clip(nfd, 5) === n
     ['sec-canonicalcodefordisplaynames', 'Return the ASCII-uppercase of code', '2.b,8'],
     ['sec-canonicalcodefordisplaynames', 'Return the string-concatenation of first and rest', '3.e'],
     ['sec-canonicalcodefordisplaynames', 'Return the ASCII-lowercase of code', '4.c'],
+    ['sec-canonicalcodefordisplaynames', 'If IsWellFormedCurrencyCode (code) is false', '7'],
+    ['sec-partitiondurationformatpattern', 'If display is "always" or value is not 0, then', '4.h.iii'],
+    ['sec-intl.segmenter.prototype.segment', 'Let string be ? ToString (string)', '3'],
+    ['sec-intl.segmenter.prototype.segment', 'Return CreateSegmentsObject', '4'],
     ['sec-Intl.DurationFormat', 'If NewTarget is undefined, throw a TypeError exception', '1'],
     ['sec-Intl.DurationFormat', 'Let optionsResolution be ? ResolveOptions', '3'],
     ['sec-Intl.DurationFormat', 'Let style be ? GetOption (options, "style"', '12'],
@@ -493,7 +604,7 @@ console.log(list(eleven).length, clip(eleven, 11) === eleven, clip(nfd, 5) === n
     ['sec-getoption', 'If values is not empty and values does not contain value, throw a RangeError exception', '5'],
   ];
   const wrong = steps.filter(([id, needle, k]) => at(id, needle).join() !== k).map(([id, needle, k]) => `${num(id)} «${needle.slice(0, 40)}» ${JSON.stringify(at(id, needle))}≠${k}`);
-  check(wrong.length === 0, `ECMA-402: ${steps.length} step numbers the lecture and its schemes name (12.1.1, 12.3.3, 12.5.1, 13.1.1, 13.5.2, 13.5.3, 13.5.6, 13.5.6.2, 13.5.9, 13.5.11, 13.5.12, 13.5.14, 13.5.15, 19.1.1, 19.5.2.1, 19.7.1, 9.2.8, 9.2.11): ${wrong.join('; ') || 'all right'}`);
+  check(wrong.length === 0, `ECMA-402: ${steps.length} step numbers the lecture, its schemes and the notes name (12.1.1, 12.3.3, 12.5.1, 13.1.1, 13.5.2, 13.5.3, 13.5.6, 13.5.6.2, 13.5.9, 13.5.11, 13.5.12, 13.5.14, 13.5.15, 19.1.1, 19.3.3, 19.5.2.1, 19.7.1, 9.2.8, 9.2.11): ${wrong.join('; ') || 'all right'}`);
   // … and it does name them: the sentences with the numbers, one by one
   const named29 = ['шаг 1 — без new TypeError; шаг 3 — ResolveOptions (9.2.8) с пометкой require-options: undefined — TypeError (шаг 2); шаги 8–9 — type', 'шаг 3 — ToString; шаг 4 — CanonicalCodeForDisplayNames (12.5.1)', 'шаг 6 — поиск имени; шаги 7–8 — fallback',
     'страну — к верхнему регистру (шаг 2.b), письменность — «Latn» (3.e), календарь — к нижнему (4.c), валюту — к верхнему (8)', 'Шаг 15 13.1.1 обходит десять единиц', '(13.5.6.2, шаг 3)', 'идёт по единицам до первой числовой (шаг 4.g)',

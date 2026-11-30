@@ -1,0 +1,115 @@
+---
+title: День 29 — конспект
+css: |
+  h1 { border-bottom-color: #0891b2; }
+  h2 { color: #4f46e5; background: #ecfeff; border-left-color: #0891b2; }
+---
+
+# День 29. DisplayNames, DurationFormat и Segmenter
+
+<Subtitle>Выжимка лекции: DisplayNames — имя по коду, DurationFormat — «1 час 30 минут», Segmenter — графемы, слова, предложения.</Subtitle>
+
+## Главное
+
+<Definition>
+`Intl.DisplayNames` называет язык, страну или валюту по коду. `Intl.DurationFormat` пишет длительность словами или
+цифрами, но единиц не пересчитывает. `Intl.Segmenter` делит текст на графемы, слова и предложения. Источник —
+ECMA-402 2026.
+</Definition>
+
+## DisplayNames: имя по коду
+
+Блоки конспекта — это `main.js` в папке дня 22, как в лекции.
+
+```js
+const dn = (type, o) => new Intl.DisplayNames("ru", { type, ...o });
+console.log(["tk", "ru", "en"].map((c) => dn("language").of(c)).join(", ") + " | " + dn("region").of("TM") + " | " + dn("region", { style: "short" }).of("US"));   // туркменский, русский, английский | Туркменистан | США — имя по коду; short короче, если короткое имя есть
+console.log(dn("region").of("tm") + " | " + dn("region").of("tm".toUpperCase()) + " | " + dn("region", { fallback: "none" }).of("ZL") + " | " + dn("language").of("TK"));   // tm | Туркменистан | undefined | туркменский — регистр страны Chrome не приводит, языка — приводит
+const run = (f) => { try { return f(); } catch (e) { return e.name + ": " + e.message; } };
+console.log(run(() => new Intl.DisplayNames("ru")) + " | " + run(() => dn("region").of("TKM")) + " | " + dn("language", { languageDisplay: "standard" }).of("en-GB"));   // TypeError: invalid_argument | RangeError: invalid_argument | английский (Великобритания) — настройки обязательны; код страны — две буквы или три цифры
+```
+
+| Что | Шаги | Коротко |
+| --- | --- | --- |
+| конструктор | 12.1.1: 1, 3, 8–9, 17, 20 | только с `new`; настройки обязательны; без `type` — TypeError; `languageDisplay` — только для языка |
+| `of` | 12.3.3: 3, 4, 6–8 | ToString, проверка и приведение кода, поиск имени, `fallback` |
+| код | 12.5.1: 1.c, 2.b, 3.e, 4.c, 8 | `iw` → `he`; страна и валюта — прописными, письменность — «Latn», календарь — строчными |
+
+<Remember>
+MDN: «`fallback` is only used if `code` is structurally valid» — код с ошибкой даёт RangeError всегда. По тексту
+регистр приводят у любого кода, но Chrome 158 приводит только язык и валюту: `of("tm")` вернёт `tm`. Код страны
+передавайте прописными. Имена — из данных языка; туркменских в Chrome нет, таблицу держим сами.
+</Remember>
+
+## DurationFormat: «1 час 30 минут»
+
+```js
+const long = new Intl.DurationFormat("ru", { style: "long" }), lesson = Temporal.Duration.from({ minutes: 90 });
+console.log(long.format(lesson) + " | " + long.format(lesson.round({ largestUnit: "hours" })) + " | " + long.format({ hours: -1, minutes: -30 }));   // 90 минут | 1 час 30 минут | -1 час 30 минут — часы из минут делает round; минус — только у первой единицы
+console.log(new Intl.DurationFormat("ru", { hours: "numeric" }).format({ hours: 1 }) + " | " + new Intl.DurationFormat("ru", { style: "digital", fractionalDigits: 1 }).format({ seconds: 59, milliseconds: 999 }) + " | " + JSON.stringify(long.format({ hours: 0 })));   // 1:00:00 | 0:00:59,9 | "" — после числовых часов минуты и секунды видны всегда; доли отбрасываются; ноль — пусто
+console.log(new Intl.DurationFormat("uz", { style: "long" }).format({ hours: 1, minutes: 30 }) + " | " + new Intl.DurationFormat("tk").resolvedOptions().locale + " | " + long.format({ hours: 1, minute: 30 }));   // 1 час, 30 минуты | ru-RU | 1 час — у uz слова языка браузера; tk нет; опечатка minute пропала
+```
+
+| Что | Шаги | Коротко |
+| --- | --- | --- |
+| конструктор | 13.1.1: 1, 3, 12, 15, 16 | только с `new`; ключ `nu`; `style` по умолчанию `short`; десять единиц; `fractionalDigits` от 0 до 9 |
+| единицы | 13.5.6: 2, 3.b, 3.c, 4, 9; 13.5.6.2: 3 | не названа — `auto`, названа — `always`; после числа — только числа, иначе RangeError |
+| аргумент | 13.5.3: 1.a, 1.b, 23, 24; 13.5.2: 2 | объект; поля — целые, одного знака; нет ни одного — TypeError |
+| печать | 13.5.15: 4.g, 4.h.iii; 13.5.12: 15.a | слова — `NumberFormat`, цифры — FormatNumericUnits, склейка — `ListFormat` с `type: "unit"` |
+
+<Remember>
+MDN о `minutesDisplay` числовых часов не упоминает, а в Chrome и в тексте показ там `always`. Строку `"PT1H30M"` Chrome
+принимает, как в предложении Temporal, по тексту 2026 года это RangeError — передавайте объект. Не сравнивайте вывод с
+образцом: «the output may vary between implementations».
+</Remember>
+
+## Segmenter: графемы, слова, предложения
+
+```js
+const parts = (text, granularity) => Array.from(new Intl.Segmenter("tk", { granularity }).segment(text));
+console.log("👍🏽🇹🇲".length + " " + [..."👍🏽🇹🇲"].length + " " + parts("👍🏽🇹🇲", "grapheme").length + " " + parts("dünýä".normalize("NFD"), "grapheme").length);   // 8 4 2 5 — части, кодовые точки, графемы; «dünýä» и в NFD — пять графем
+console.log(parts("Salam, dünýä!", "word").map((x) => x.segment).join("_") + " " + parts("Salam, dünýä!", "word").filter((x) => x.isWordLike).length);   // Salam_,_ _dünýä_! 2 — пробелы и знаки тоже сегменты, слова отбирает isWordLike
+const s = new Intl.Segmenter("tk", { granularity: "word" }).segment("Salam, dünýä!");
+console.log(Array.isArray(s) + " " + s.containing(9).segment + " " + s.containing(13) + " " + parts("Живу на ул. Пушкина.", "sentence").length);   // false dünýä undefined 2 — Segments не массив; вне строки — undefined; «ул.» закончила предложение
+```
+
+| Что | Шаги | Коротко |
+| --- | --- | --- |
+| конструктор | 19.1.1: 1, 4, 8 | только с `new`; опции — только объект; ключей нет; `grapheme`, `word`, `sentence` |
+| `segment` | 19.3.3: 3, 4 | ToString и объект Segments; каждый обход — новый итератор |
+| `containing` | 19.5.2.1: 6–9 | индекс части — ToIntegerOrInfinity; границы назад и вперёд |
+| данные | 19.7.1: 10 | `segment`, `index`, `input`; `isWordLike` — только у слов |
+
+<Remember>
+«Boundary determination is implementation-dependent» (19.8.1): Chrome делит «node.js» на два слова, Node 22 — нет,
+поэтому число слов на странице и на сервере может разойтись. Длину текста для человека считайте графемами: `slice`
+режет суррогатные пары, кодовые точки теряют оттенок кожи. Из трёх классов дня `tk` знает только `Segmenter`.
+</Remember>
+
+<Homework>
+1. Не запуская, назовите вывод: `new Intl.DisplayNames("ru", { type: "region" }).of("us")`;
+   `new Intl.DisplayNames("en", { type: "language" }).of("TK")`;
+   `new Intl.DurationFormat("ru", { style: "long" }).format({ minutes: 125 })`;
+   `new Intl.DurationFormat("ru", { hours: "numeric", minutesDisplay: "auto", secondsDisplay: "auto" }).format({ hours: 2 })`;
+   `[...new Intl.Segmenter("ru").segment("ё".normalize("NFD"))].length`. Объясните и проверьте.
+2. Почему каждая строка бросает и на каком шаге: `new Intl.DisplayNames("ru", {})`;
+   `new Intl.DisplayNames("ru", { type: "currency" }).of("TM")`;
+   `new Intl.DurationFormat("ru", { minutes: "2-digit", seconds: "long" })`;
+   `new Intl.DurationFormat("ru").format({ hours: 1, minutes: -5 })`; `new Intl.Segmenter("ru", { granularity: "char" })`?
+3. Напишите `lessonTime(minutes, lang)`: минуты — в `Temporal.Duration`, часы — через `round`, вывод — через
+   `DurationFormat`, для `tk` — своя таблица. Проверьте 45, 90 и 120: «45 минут», «1 час 30 минут», «2 часа»;
+   «45 minutes», «1 hour, 30 minutes», «2 hours»; «45 minut», «1 sagat, 30 minut», «2 sagat». Что выйдет для 0 и как
+   получить «0 минут»?
+4. Напишите `textInfo(text, lang)`, которая вернёт `{ graphemes, words }`. Проверьте «Salam, dünýä!» (13 и 2),
+   «👍🏽🇹🇲 suw» (6 и 1), `"dünýä".normalize("NFD")` (5 и 1) и пустую строку (0 и 0). Почему `length` третьей строки — 8,
+   а во второй одно слово?
+</Homework>
+
+<Sources>
+По материалам [MDN Web Docs](https://developer.mozilla.org/en-US/docs/Web/JavaScript/Reference/Global_Objects/Intl/DisplayNames)
+(Intl.DisplayNames, Intl.DurationFormat, Intl.Segmenter и их методы, авторы — Mozilla Contributors),
+лицензия [CC BY-SA 2.5](https://creativecommons.org/licenses/by-sa/2.5/); главный источник дня —
+спецификация [ECMA-402 2026](https://tc39.es/ecma402/2026/).
+Эта страница — [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/),
+условия целиком в [LICENSE](../../LICENSE).
+</Sources>

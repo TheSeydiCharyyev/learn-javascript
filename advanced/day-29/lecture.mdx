@@ -1,0 +1,613 @@
+---
+title: "День 29 — DisplayNames, DurationFormat и Segmenter"
+day: День 29 • урок 1
+heading: "DisplayNames, DurationFormat и Segmenter"
+lead: Курс 3, Advanced. Модуль «Intl целиком; числа и даты по спецификации» — четвёртый день. 45 минут.
+css: |
+  h1 { border-bottom-color: #0891b2; }
+  h2 { color: #4f46e5; background: #ecfeff; border-left-color: #0891b2; }
+  h3 { color: #3730a3; }
+  .step-number { background: #0891b2; }
+  .toc a { color: #4f46e5; }
+---
+
+<Goals>
+- называть языки, страны и валюты на нужном языке через `Intl.DisplayNames`;
+- писать «1 час 30 минут» и «1:05:07» через `Intl.DurationFormat`;
+- делить текст на графемы, слова и предложения через `Intl.Segmenter`;
+- видеть, где Chrome расходится с текстом и где язык «есть», а слов нет.
+</Goals>
+
+<Toc />
+
+## 1. Зачем {#why}
+
+Три последних класса `Intl`, и за каждым долг. День 20 курса 2 отложил графемы, день 18 — слова там, где `\b`
+бессилен, день 25 — вид длительности «1:30:15». Источник — главы [12](https://tc39.es/ecma402/2026/#intl-displaynames-objects),
+[13](https://tc39.es/ecma402/2026/#durationformat-objects) и
+[19](https://tc39.es/ecma402/2026/#segmenter-objects) ECMA-402 2026, страницы
+[Intl.DisplayNames](https://developer.mozilla.org/en-US/docs/Web/JavaScript/Reference/Global_Objects/Intl/DisplayNames),
+[Intl.DurationFormat](https://developer.mozilla.org/en-US/docs/Web/JavaScript/Reference/Global_Objects/Intl/DurationFormat) и
+[Intl.Segmenter](https://developer.mozilla.org/en-US/docs/Web/JavaScript/Reference/Global_Objects/Intl/Segmenter)
+на MDN и Chrome. Блоки запускаем в папке дня 22.
+
+## 2. DisplayNames: имя по коду {#names}
+
+Объект создают под язык и вид кода, а `of(код)` возвращает имя. Видов шесть: `language`, `region`, `script`,
+`currency`, `calendar` и `dateTimeField`.
+
+```js
+const codes = { language: ["tk", "ru", "tr"], region: ["TM", "RU", "TR"], currency: ["TMT"], script: ["Latn"] };
+for (const locale of ["ru", "en", "tr"]) {
+  const names = Object.entries(codes).map(([type, list]) => list.map((code) => new Intl.DisplayNames(locale, { type }).of(code)).join(", "));
+  console.log(locale + ":", names.join(" | "));
+}
+const field = new Intl.DisplayNames("ru", { type: "dateTimeField" }), calendar = new Intl.DisplayNames("ru", { type: "calendar" });
+console.log(["year", "weekOfYear", "timeZoneName"].map((code) => field.of(code)).join(", "), "|", calendar.of("persian"));
+```
+
+<ResultBox>
+ru: туркменский, русский, турецкий | Туркменистан, Россия, Турция | новый туркменский манат | латиница\
+en: Turkmen, Russian, Turkish | Turkmenistan, Russia, Türkiye | Turkmenistani Manat | Latin\
+tr: Türkmence, Rusça, Türkçe | Türkmenistan, Rusya, Türkiye | Türkmenistan manatı | Latin\
+год, неделя, часовой пояс | персидский календарь
+</ResultBox>
+
+Имена — из данных CLDR, их советует примечание к
+[12.2.3](https://tc39.es/ecma402/2026/#sec-Intl.DisplayNames-internal-slots). С большой буквы в русском только страны:
+подпись в начале строки правите сами.
+
+## 3. Конструктор: настройки обязательны {#names-constructor}
+
+Классы дней 26–28 прощали пропущенные настройки, этот — нет. Intl.DisplayNames
+([12.1.1](https://tc39.es/ecma402/2026/#sec-Intl.DisplayNames)): шаг 1 — без `new` TypeError; шаг 3 — ResolveOptions
+([9.2.8](https://tc39.es/ecma402/2026/#sec-resolveoptions)) с пометкой require-options: `undefined` — TypeError
+(шаг 2); шаги 8–9 — `type`, без него TypeError (MDN: «Thrown if `options.type` is not provided»).
+
+```js
+const run = (f) => { try { return String(f()); } catch (e) { return e.name + ": " + e.message; } };
+const seen = [];
+new Intl.DisplayNames("ru", new Proxy({ type: "region" }, { get(t, k) { seen.push(k); return t[k]; } }));
+console.log(seen.join(), "|", Intl.DisplayNames.length);
+console.log(run(() => new Intl.DisplayNames("ru")), "|", run(() => new Intl.DisplayNames("ru", {})));
+console.log(run(() => new Intl.DisplayNames("ru", { type: "city" })));
+console.log(JSON.stringify(new Intl.DisplayNames("ru", { type: "region", languageDisplay: "standard" }).resolvedOptions()));
+console.log(Object.keys(new Intl.DisplayNames("ru", { type: "language" }).resolvedOptions()).join());
+```
+
+<ResultBox>
+localeMatcher,style,type,fallback,languageDisplay | 2\
+TypeError: invalid_argument | TypeError: invalid_argument\
+RangeError: Value city out of range for Intl.DisplayNames options property type\
+\{"locale":"ru","style":"long","type":"region","fallback":"code"\}\
+locale,style,type,fallback,languageDisplay
+</ResultBox>
+
+Оба аргумента обязательны, поэтому `length` — 2. `languageDisplay` читается всегда (шаг 17), но хранится только при
+`type: "language"` (шаг 20).
+
+## 4. of: проверка, приведение, поиск {#of}
+
+`of` ([12.3.3](https://tc39.es/ecma402/2026/#sec-Intl.DisplayNames.prototype.of)): шаг 3 — ToString; шаг 4 —
+CanonicalCodeForDisplayNames ([12.5.1](https://tc39.es/ecma402/2026/#sec-canonicalcodefordisplaynames)): код проверяют
+по грамматике вида и приводят к одному написанию; шаг 6 — поиск имени; шаги 7–8 — `fallback`: вернуть код или
+`undefined`.
+
+```js
+const run = (f) => { try { return String(f()); } catch (e) { return e.name; } };
+const region = new Intl.DisplayNames("ru", { type: "region" }), none = new Intl.DisplayNames("ru", { type: "region", fallback: "none" });
+const language = new Intl.DisplayNames("ru", { type: "language" }), field = new Intl.DisplayNames("ru", { type: "dateTimeField" });
+console.log(region.of("TM"), "|", region.of("419"), "|", region.of("ZL"), "|", none.of("ZL"), "|", run(() => none.of("TKM")));
+console.log(language.of("tk-Latn-TM"), "|", language.of("iw"), "|", run(() => language.of("tk_TM")), "|", run(() => language.of("tk-u-nu-arab")));
+console.log(run(() => field.of("hour")), "|", run(() => field.of("hours")), "|", run(() => region.of()));
+```
+
+<ResultBox>
+Туркменистан | Латинская Америка | ZL | undefined | RangeError\
+туркменский (латиница, Туркменистан) | иврит | RangeError | RangeError\
+час | RangeError | RangeError
+</ResultBox>
+
+Код страны — две буквы или три цифры; «TKM» из трёх букв не проходит грамматику даже при `fallback: "none"`. MDN:
+«`fallback` is only used if `code` is structurally valid». Старый код `iw` шаг 1.c меняет на `he` (день 27); `-u-` в
+коде языка запрещено, поле даты — одно из двенадцати слов таблицы 19, регистр важен.
+
+## 5. Chrome против текста: регистр кода {#case}
+
+По тексту код приводят всегда: страну — к верхнему регистру (шаг 2.b), письменность — «Latn» (3.e), календарь — к
+нижнему (4.c), валюту — к верхнему (8).
+
+<Scheme src="scheme-of.svg">of("tm"): по тексту — «Туркменистан», в Chrome 158 — сам код</Scheme>
+
+```js
+const pairs = { region: ["TM", "tm"], script: ["Latn", "latn"], calendar: ["gregory", "GREGORY"], language: ["tk", "TK"], currency: ["TMT", "tmt"] };
+for (const [type, list] of Object.entries(pairs)) console.log(type + ":", list.map((code) => new Intl.DisplayNames("ru", { type }).of(code)).join(" | "));
+const country = (code) => new Intl.DisplayNames("ru", { type: "region", fallback: "none" }).of(code.toUpperCase());
+console.log(new Intl.DisplayNames("ru", { type: "region", fallback: "none" }).of("tm"), "|", country("tm"));
+```
+
+<ResultBox>
+region: Туркменистан | tm\
+script: латиница | latn\
+calendar: григорианский календарь | GREGORY\
+language: туркменский | туркменский\
+currency: новый туркменский манат | новый туркменский манат\
+undefined | Туркменистан
+</ResultBox>
+
+Chrome приводит только язык и валюту. О странах MDN предупреждает: «Use uppercase codes (e.g., `"US"`), because
+lowercase ones (e.g., `"us"`) may not work reliably everywhere»; с письменностью и календарём — то же. Приводите код
+сами, до `of`.
+
+## 6. languageDisplay и style {#display}
+
+Код с регионом называют двумя способами: `dialect` — своим именем, `standard` — по шаблону «язык (страна)».
+
+```js
+for (const languageDisplay of ["dialect", "standard"]) {
+  const dn = new Intl.DisplayNames("ru", { type: "language", languageDisplay });
+  console.log(languageDisplay + ":", ["en-GB", "nl-BE", "ru-TM", "tk-Latn"].map((code) => dn.of(code)).join(", "));
+}
+for (const style of ["long", "short"]) {
+  const region = new Intl.DisplayNames("ru", { type: "region", style }), field = new Intl.DisplayNames("ru", { type: "dateTimeField", style });
+  console.log(style + ":", region.of("US"), "|", region.of("GB"), "|", region.of("TM"), "|", field.of("month"));
+}
+```
+
+<ResultBox>
+dialect: британский английский, фламандский, русский (Туркменистан), туркменский (латиница)\
+standard: английский (Великобритания), нидерландский (Бельгия), русский (Туркменистан), туркменский (латиница)\
+long: Соединенные Штаты | Великобритания | Туркменистан | месяц\
+short: США | Британия | Туркменистан | мес.
+</ResultBox>
+
+У `ru-TM` своего имени в данных нет — шаблон в обоих видах. `style` укорачивает только то, у чего короткое имя есть.
+
+## 7. DurationFormat: «1 час 30 минут» {#duration}
+
+Принимает `Temporal.Duration` или объект с полями `years` … `nanoseconds`. Стилей четыре: `long`, `short` (по
+умолчанию), `narrow`, `digital`.
+
+```js
+const lesson = Temporal.PlainTime.from("09:30").until("11:00");
+const long = new Intl.DurationFormat("ru", { style: "long" });
+console.log(lesson.toString(), "|", ["long", "short", "narrow", "digital"].map((style) => new Intl.DurationFormat("ru", { style }).format(lesson)).join(" | "));
+console.log(["en", "tr"].map((l) => new Intl.DurationFormat(l, { style: "long" }).format(lesson)).join(" | "), "|", lesson.toLocaleString("ru", { style: "long" }));
+console.log([1, 2, 5, 21].map((hours) => long.format({ hours })).join(", "));
+const ninety = Temporal.Duration.from({ minutes: 90 });
+console.log(long.format(ninety), "|", long.format(ninety.round({ largestUnit: "hours" })), "|", JSON.stringify(long.format({ hours: 0 })));
+```
+
+<ResultBox>
+PT1H30M | 1 час 30 минут | 1 ч 30 мин | 1 ч 30 мин | 1:30:00\
+1 hour, 30 minutes | 1 saat 30 dakika | 1 час 30 минут\
+1 час, 2 часа, 5 часов, 21 час\
+90 минут | 1 час 30 минут | ""
+</ResultBox>
+
+Слова склоняет `NumberFormat` с `style: "unit"`. Единиц `DurationFormat` не пересчитывает: 90 минут остаются
+минутами, переводит их `round` из `Temporal` (день 23 курса 2). Нулевая длительность — пустая строка, кроме `digital`.
+
+## 8. Единицы: стиль и показ {#units}
+
+Шаг 15 [13.1.1](https://tc39.es/ecma402/2026/#sec-Intl.DurationFormat) обходит десять единиц таблицы 20 и для каждой
+зовёт GetDurationUnitOptions ([13.5.6](https://tc39.es/ecma402/2026/#sec-getdurationunitoptions)): стиль и показ
+(`hours` и `hoursDisplay`). Единица не названа — общий стиль и показ `auto`, ноль не пишется (шаг 3.c); названа —
+`always` (шаг 2).
+
+```js
+const run = (f) => { try { return f(); } catch (e) { return e.name + ": " + e.message; } };
+const show = (options, d) => run(() => new Intl.DurationFormat("ru", options).format(d));
+console.log(show({ style: "long" }, { hours: 2 }), "|", show({ style: "long", minutesDisplay: "always" }, { hours: 2 }), "|", show({ style: "long", hours: "long" }, { minutes: 5 }));
+const o = new Intl.DurationFormat("ru", { hours: "numeric" }).resolvedOptions();
+console.log(["style", "hours", "hoursDisplay", "minutes", "minutesDisplay", "seconds", "secondsDisplay"].map((k) => o[k]).join());
+console.log(show({ hours: "numeric" }, { hours: 1 }), "|", show({ hours: "numeric", secondsDisplay: "auto" }, { hours: 1 }), "|", show({ hours: "2-digit", secondsDisplay: "auto" }, { hours: 1, minutes: 5 }));
+console.log(show({ hours: "numeric", minutes: "long" }, { hours: 1 }));
+console.log(show({ days: "numeric" }, { days: 1 }));
+```
+
+<ResultBox>
+2 часа | 2 часа 0 минут | 0 часов 5 минут\
+short,numeric,always,2-digit,always,2-digit,always\
+1:00:00 | 1:00 | 01:05\
+RangeError: Invalid object : #&lt;Object>\
+RangeError: Value numeric out of range for Intl.DurationFormat options property days
+</ResultBox>
+
+После `hours: "numeric"` минуты и секунды тоже числа (шаг 3.b), показ у них остаётся `always`, а шаг 9 делает их
+двузначными. MDN о `minutesDisplay` пишет иначе: «the default is `"auto"` if `minutes` is unspecified and
+`options.style` is not `"digital"`» — числовых часов в этой фразе нет, а в Chrome и в тексте — `always`. Слово после
+числа запрещает ValidateDurationUnitStyle
+([13.5.6.2](https://tc39.es/ecma402/2026/#sec-validatedurationunitstyle), шаг 3), и сообщение Chrome об этом не
+говорит. У миллисекунд и меньших единиц `numeric` становится `fractional` (шаг 4): они печатаются долей секунд.
+
+## 9. Цифровой вид {#digital}
+
+<Scheme src="scheme-duration.svg">1 час 5 минут 7 секунд: long — три части, digital — одна</Scheme>
+
+PartitionDurationFormatPattern ([13.5.15](https://tc39.es/ecma402/2026/#sec-partitiondurationformatpattern)) идёт по
+единицам до первой числовой (шаг 4.g); остальное печатает FormatNumericUnits
+([13.5.12](https://tc39.es/ecma402/2026/#sec-formatnumericunits)).
+
+```js
+const digital = (d, options) => new Intl.DurationFormat("ru", { style: "digital", ...options }).format(d);
+console.log(digital({ hours: 1, minutes: 5, seconds: 7 }), "|", digital({ minutes: 5 }), "|", digital({ minutes: 5 }, { hoursDisplay: "auto" }), "|", digital({ minutes: 90 }), "|", digital({ days: 1, hours: 1234 }));
+const lap = { seconds: 59, milliseconds: 999 };
+console.log(digital(lap), "|", digital(lap, { fractionalDigits: 2 }), "|", digital(lap, { fractionalDigits: 0 }));
+console.log(["en", "fi", "da"].map((l) => new Intl.DurationFormat(l, { style: "digital" }).format({ hours: 1, minutes: 5, seconds: 7 })).join(" | "), "|", new Intl.DurationFormat("ru-u-nu-arab", { style: "digital" }).format({ hours: 1, minutes: 5 }));
+```
+
+<ResultBox>
+1:05:07 | 0:05:00 | 05:00 | 0:90:00 | 1 дн. 1234:00:00\
+0:00:59,999 | 0:00:59,99 | 0:00:59\
+1:05:07 | 1.05.07 | 1.05.07 | ١:٠٥:٠٠
+</ResultBox>
+
+Переноса нет и здесь: «0:90:00». Группы цифр выключены (13.5.9, шаг 9). Доли отбрасываются: `roundingMode: "trunc"`
+(13.5.11, шаг 14) — часы не покажут минуту, которая не прошла. Разделители — данные языка \[\[DigitalFormat\]\]
+([13.2.3](https://tc39.es/ecma402/2026/#sec-Intl.DurationFormat-internal-slots)), ключ один — `nu`.
+
+## 10. Что можно передать {#record}
+
+ToDurationRecord ([13.5.3](https://tc39.es/ecma402/2026/#sec-todurationrecord)): не объект — RangeError для строки
+(1.a), иначе TypeError (1.b); поля читаются по алфавиту, каждое — целое; ни одного — TypeError (23); разные знаки или
+выход за пределы — RangeError (24).
+
+```js
+const run = (f) => { try { return f(); } catch (e) { return e.name + ": " + e.message; } };
+const long = new Intl.DurationFormat("ru", { style: "long" });
+const seen = [];
+long.format(new Proxy({ hours: 1 }, { get(t, k) { seen.push(k); return t[k]; } }));
+console.log(seen.join());
+console.log(long.format({ hours: "1", minutes: 30 }), "|", long.format({ hours: 1, minute: 30 }));
+for (const d of [{}, { hours: 1.5 }, { hours: 1, minutes: -30 }, 90, "1 час", "PT1H30M"]) console.log(JSON.stringify(d), "→", run(() => long.format(d)));
+```
+
+<ResultBox>
+days,hours,microseconds,milliseconds,minutes,months,nanoseconds,seconds,weeks,years\
+1 час 30 минут | 1 час\
+\{\} → TypeError: Temporal error: Did not provide any valid Duration fields.\
+\{"hours":1.5\} → RangeError: Temporal error: Expected finite integer.\
+\{"hours":1,"minutes":-30\} → RangeError: Temporal error: Duration was not valid.\
+90 → TypeError: Temporal error: Duration argument must be Duration or string.\
+"1 час" → RangeError: Temporal error: Invalid duration designator.\
+"PT1H30M" → 1 час 30 минут
+</ResultBox>
+
+Опечатка `minute` пропала молча. Последняя строка — не по тексту 2026 года: Chrome уже делает, как в
+[предложении Temporal](https://tc39.es/proposal-temporal/#sec-Intl.DurationFormat.prototype.format), где вместо
+ToDurationRecord стоит ToTemporalDuration, — отсюда и подпись «Temporal error». Надёжнее передавать объект: его
+понимают оба текста.
+
+## 11. Знак, части и список {#parts}
+
+`formatToParts` ([13.3.4](https://tc39.es/ecma402/2026/#sec-Intl.DurationFormat.prototype.formatToParts)) отдаёт ту же
+строку по частям; `unit` — единица в единственном числе и без перевода.
+
+```js
+const long = new Intl.DurationFormat("ru", { style: "long" });
+console.log(long.formatToParts({ hours: -1, minutes: -30 }).map((p) => p.type + " «" + p.value + "» " + (p.unit ?? "—")).join(", "));
+console.log(long.format({ minutes: -5, seconds: -7 }), "|", new Intl.DurationFormat("ru", { style: "long", hoursDisplay: "always" }).format({ minutes: -5 }), "|", new Intl.DurationFormat("ru", { style: "digital" }).format({ minutes: -5 }));
+console.log(long.formatToParts({ hours: 1, minutes: 30 }).map((p) => (p.type === "integer" ? `<b>${p.value}</b>` : p.value)).join(""));
+console.log(new Intl.DurationFormat("en").format({ hours: 1, minutes: 46, seconds: 40 }), "|", new Intl.ListFormat("en", { type: "unit", style: "short" }).format(["1 hr", "46 min", "40 sec"]));
+console.log(new Intl.DurationFormat("en", { style: "narrow" }).format({ months: 2, minutes: 5 }));
+```
+
+<ResultBox>
+minusSign «-» hour, integer «1» hour, literal « » hour, unit «час» hour, literal « » —, integer «30» minute, literal « » minute, unit «минут» minute\
+\-5 минут 7 секунд | -0 часов 5 минут | -0:05:00\
+&lt;b>1&lt;/b> час &lt;b>30&lt;/b> минут\
+1 hr, 46 min, 40 sec | 1 hr, 46 min, 40 sec\
+2m 5m
+</ResultBox>
+
+Минус — только у первой показанной единицы: дальше `signDisplay: "never"` (4.h.iii.3.a), а ноль впереди становится
+отрицательным (4.h.iii.2.b). Части без `unit` — от списка: ListFormatParts
+([13.5.14](https://tc39.es/ecma402/2026/#sec-listformatparts)) склеивает их `ListFormat` дня 28 с `type: "unit"`. MDN
+для английского показывает «1 hr, 46 min and 40 sec», Chrome 158 — запятые; это не ошибка, MDN и предупреждает: «the
+output may vary between implementations». В `narrow` месяцы и минуты — одна буква «m».
+
+## 12. Язык есть, слов нет {#no-words}
+
+День 26 печатал языки по `supportedLocalesOf`. Теперь сравним список с тем, что выходит на экран.
+
+```js
+for (const l of ["tr", "uz", "tk"]) {
+  const df = new Intl.DurationFormat(l, { style: "long" });
+  const names = ["language", "region"].map((type) => new Intl.DisplayNames(l, { type }).of(type === "region" ? "TM" : "tk")).join(", ");
+  console.log(l + ":", Intl.DurationFormat.supportedLocalesOf(l).length, df.resolvedOptions().locale, "|", df.format({ hours: 1, minutes: 30 }), "|", names);
+}
+```
+
+<ResultBox>
+tr: 1 tr | 1 saat 30 dakika | Türkmence, Türkmenistan\
+uz: 1 uz | 1 час, 30 минуты | tk, Туркменистан\
+tk: 0 ru-RU | 1 час 30 минут | туркменский, Туркменистан
+</ResultBox>
+
+С `tk` честно: языка нет, ответил язык браузера. С `uz` хуже: `supportedLocalesOf` и `locale` говорят «есть», а слов
+в Chrome нет, и он взял слова языка браузера — русские, но с узбекским правилом числа, поэтому «30 минуты». В
+браузере с английским вышло бы «1 hour, 30 minutes». Списка языков мало: свой язык проверяйте глазами, по напечатанному тексту.
+
+## 13. Segmenter: что видит человек {#graphemes}
+
+По умолчанию `Intl.Segmenter` делит текст на графемы. MDN: «Split the input into segments at grapheme cluster
+(user-perceived character) boundaries». Долг дня 20 курса 2 — в трёх числах: части, кодовые точки, графемы.
+
+```js
+const seg = new Intl.Segmenter("ru");
+const graphemes = (s) => Array.from(seg.segment(s), (x) => x.segment);
+console.log(["👍🏽🇹🇲", "👨\u200D👦", "ё", "е\u0308", "\r\n"].map((s) => [s.length, [...s].length, graphemes(s).length].join("/")).join(" "));
+console.log([...seg.segment("👍🏽🇹🇲")].map((x) => x.segment + " " + x.index).join(" | "));
+const msg = "Привет 👍🏽!";
+console.log(msg.slice(0, 8).isWellFormed(), [...msg].slice(0, 8).join(""), graphemes(msg).slice(0, 8).join(""));
+console.log([...msg].reverse().join("") === graphemes(msg).reverse().join(""), graphemes(msg).reverse().join(""));
+```
+
+<ResultBox>
+8/4/2 5/3/1 1/1/1 2/2/1 2/2/1\
+👍🏽 0 | 🇹🇲 4\
+false Привет 👍 Привет 👍🏽\
+false !👍🏽 тевирП
+</ResultBox>
+
+`slice(0, 8)` разрезал суррогатную пару, кодовые точки потеряли оттенок кожи, графемы целы. «ё» из двух точек и
+`"\r\n"` — по одной графеме. `index` сегмента — в 16-битных частях.
+
+## 14. Объект Segments {#segments}
+
+Конструктор ([19.1.1](https://tc39.es/ecma402/2026/#sec-intl.segmenter)): шаг 4 — ResolveOptions без пометок, строка
+вместо объекта — TypeError; шаг 8 — `granularity`: `grapheme`, `word` или `sentence`; ключей `-u-` нет. `segment`
+([19.3.3](https://tc39.es/ecma402/2026/#sec-intl.segmenter.prototype.segment)) приводит текст к строке и возвращает
+Segments ([19.5](https://tc39.es/ecma402/2026/#sec-segments-objects)) — не массив.
+
+<Scheme src="scheme-segments.svg">Сегменты слов строки «Salam, dünýä!» и containing(9)</Scheme>
+
+```js
+const run = (f) => { try { return String(f()); } catch (e) { return e.name + ": " + e.message; } };
+const seen = [];
+new Intl.Segmenter("ru", new Proxy({}, { get(t, k) { seen.push(k); } }));
+console.log(seen.join(), "|", JSON.stringify(new Intl.Segmenter("tk-u-nu-arab").resolvedOptions()), "|", run(() => new Intl.Segmenter("ru", "word")));
+const s = new Intl.Segmenter("tk", { granularity: "word" }).segment("Salam, dünýä!");
+console.log(Array.isArray(s), s.length, [...s].length, [...s].length, "|", s.containing(9).segment, s.containing().segment, s.containing("7.9").index, s.containing(13), s.containing(-1));
+console.log(JSON.stringify(s.containing(5)));
+const it = s[Symbol.iterator]();
+console.log(Object.prototype.toString.call(it), it instanceof Iterator, it.next().value.segment, it.filter((x) => x.isWordLike).map((x) => x.segment).toArray().join());
+console.log("isWordLike" in new Intl.Segmenter("tk").segment("suw").containing(0), [...new Intl.Segmenter("tk").segment()].length, [...new Intl.Segmenter("tk").segment("")].length);
+```
+
+<ResultBox>
+localeMatcher,granularity | \{"locale":"tk","granularity":"grapheme"\} | TypeError: invalid_argument\
+false undefined 5 5 | dünýä Salam 7 undefined undefined\
+\{"segment":",","index":5,"input":"Salam, dünýä!","isWordLike":false\}\
+\[object Segmenter String Iterator\] true Salam dünýä\
+false 9 0
+</ResultBox>
+
+Segments помнит делитель и строку: каждый обход — новый итератор. `containing`
+([19.5.2.1](https://tc39.es/ecma402/2026/#sec-%25intlsegmentsprototype%25.containing)) берёт индекс части (шаг 6), вне
+строки — `undefined` (7), и ищет границы в обе стороны (8–9). Итератор наследует от `Iterator` — методы дня 13 курса
+2 работают. `isWordLike` есть только у слов (19.7.1, шаг 10). `segment()` без аргумента — строка `"undefined"`.
+
+## 15. Слова и предложения {#words}
+
+`granularity: "word"` отдаёт всё подряд: пробелы и знаки — тоже сегменты. Слова отбирает `isWordLike`.
+
+```js
+const words = (locale, text) => Array.from(new Intl.Segmenter(locale, { granularity: "word" }).segment(text)).filter((x) => x.isWordLike).map((x) => x.segment);
+const tk = "Salam, dünýä!";
+console.log(tk.match(/\w+/g).join(), "|", tk.split(" ").join(" + "), "|", words("tk", tk).join(" + "));
+console.log(words("ru", "Кто-то сказал: 3,5 часа, в 12:30, don't, node.js").join(" + "));
+console.log(words("ja", "吾輩は猫である。").join(" + "), "|", words("ru", "吾輩は猫である。").length, "|", words("zh", "我爱编程。").join(" + "));
+const sentences = new Intl.Segmenter("ru", { granularity: "sentence" }).segment("Урок в 9:30. Живу на ул. Пушкина. А ты?");
+console.log(Array.from(sentences, (x) => x.segment.trim()).join(" | "));
+```
+
+<ResultBox>
+Salam,d,n | Salam, + dünýä! | Salam + dünýä\
+Кто + то + сказал + 3,5 + часа + в + 12 + 30 + don't + node + js\
+吾輩 + は + 猫 + で + ある | 5 | 我 + 爱 + 编 + 程\
+Урок в 9:30. | Живу на ул. | Пушкина. | А ты?
+</ResultBox>
+
+Туркменские слова целы, японский текст без пробелов разделён — и с `ru` так же. Но «编程» — одно слово, а
+сегментов два, и «ул.» закончила предложение. Где граница, решает реализация (примечание к
+[19.8.1](https://tc39.es/ecma402/2026/#sec-findboundary)): Node 22 с полной ICU оставляет «node.js» одним словом.
+Число слов на странице и на сервере может не совпасть.
+
+## 16. «Карточки 2.0»: языки, время, счётчик {#cards}
+
+Имена языков и стран на трёх языках. Туркменские — из данных CLDR, их показывает Node с полной ICU; оттуда же
+«sagat», «minut» и запятая списка.
+
+```js
+const TK = {
+  language: { tk: "türkmen dili", ru: "rus dili", en: "iňlis dili" },
+  region: { TM: "Türkmenistan", RU: "Russiýa", TR: "Türkiýe" },
+};
+function nameOf(locale, type, code) {
+  const dn = new Intl.DisplayNames(locale, { type, fallback: "none" });
+  return dn.resolvedOptions().locale === locale ? dn.of(code) : TK[type][code];
+}
+function lessonTime(locale, d) {
+  if (locale !== "tk") return new Intl.DurationFormat(locale, { style: "long" }).format(d);
+  return [[d.hours, "sagat"], [d.minutes, "minut"]].filter(([n]) => n).map((p) => p.join(" ")).join(", ");
+}
+const lesson = Temporal.Duration.from({ hours: 1, minutes: 30 });
+for (const locale of ["ru", "en", "tk"]) {
+  const langs = ["tk", "ru", "en"].map((code) => nameOf(locale, "language", code)), lands = ["TM", "RU", "TR"].map((code) => nameOf(locale, "region", code));
+  console.log(langs.join(", "), "|", lands.join(", "), "|", lessonTime(locale, lesson));
+}
+```
+
+<ResultBox>
+туркменский, русский, английский | Туркменистан, Россия, Турция | 1 час 30 минут\
+Turkmen, Russian, English | Turkmenistan, Russia, Türkiye | 1 hour, 30 minutes\
+türkmen dili, rus dili, iňlis dili | Türkmenistan, Russiýa, Türkiýe | 1 sagat, 30 minut
+</ResultBox>
+
+Поле перевода: предел — в графемах, счётчик — в словах.
+
+```js
+const letters = new Intl.Segmenter("tk"), words = new Intl.Segmenter("tk", { granularity: "word" });
+const list = (text) => Array.from(letters.segment(text), (x) => x.segment);
+const clip = (text, max) => (list(text).length > max ? list(text).slice(0, max - 1).join("") + "…" : text);
+const count = (text) => Array.from(words.segment(text)).filter((x) => x.isWordLike).length;
+const nfd = "dünýä".normalize("NFD");
+console.log(nfd.length, list(nfd).length, "|", clip("mugallym 👍🏽🇹🇲", 10), "|", clip("suw", 10));
+console.log(count("kitap, mugallym, çörek, suw"), count("Salam, dünýä!"));
+```
+
+<ResultBox>
+8 5 | mugallym … | suw\
+4 2
+</ResultBox>
+
+Segmenter — единственный из трёх, кто знает `tk`; «dünýä» в NFD — восемь частей, но пять графем.
+
+## 17. Ошибки дня и что будет завтра {#errors-next}
+
+| Что случилось | Текст в Chrome | Где искать |
+| --- | --- | --- |
+| `new Intl.DisplayNames("ru")` | `TypeError: invalid_argument` | 12.1.1, шаг 3; 9.2.8, шаг 2 |
+| `type: "city"` | `RangeError: Value city out of range for Intl.DisplayNames options property type` | 12.1.1, шаг 8; 9.2.11, шаг 5 |
+| `of("TKM")` у стран | `RangeError: invalid_argument` | 12.5.1, шаг 2.a |
+| `Intl.DurationFormat("ru")` без `new` | `TypeError: Constructor Intl.DurationFormat requires 'new'` | 13.1.1, шаг 1 |
+| `fractionalDigits: 10` | `RangeError: fractionalDigits value is out of range.` | 13.1.1, шаг 16 |
+| `hours: "numeric"` и `minutes: "long"` | `RangeError: Invalid object : #<Object>` | 13.5.6.2, шаг 3 |
+| `format({ hours: 1.5 })` | `RangeError: Temporal error: Expected finite integer.` | 13.5.2, шаг 2 |
+| `granularity: "letter"` | `RangeError: Value letter out of range for Intl.Segmenter options property granularity` | 19.1.1, шаг 8 |
+
+Тихие подмены: `of("tm")` вернёт сам код; `uz` ответит словами языка браузера; лишнее поле длительности пропадёт; нулевая
+длительность — пустая строка. Завтра — день 30: числа и даты по спецификации и функции, зависящие от локали.
+
+<Ref>
+| Раздел | Что делает и где мы это видели | Как разбираем |
+| --- | --- | --- |
+| [12 DisplayNames Objects](https://tc39.es/ecma402/2026/#intl-displaynames-objects) | имена по кодам; разделы 2–6 | <Brief /> |
+| [12.1 The Intl.DisplayNames Constructor](https://tc39.es/ecma402/2026/#sec-intl-displaynames-constructor) | конструктор; раздел 3 | <Full /> |
+| [12.1.1 Intl.DisplayNames ( locales, options )](https://tc39.es/ecma402/2026/#sec-Intl.DisplayNames) | шаги 1, 3, 8, 9, 17, 20; раздел 3 | <Brief /> |
+| [12.2 Properties of the Intl.DisplayNames Constructor](https://tc39.es/ecma402/2026/#sec-properties-of-intl-displaynames-constructor) | свойства конструктора | <Brief /> |
+| [12.2.1 Intl.DisplayNames.prototype](https://tc39.es/ecma402/2026/#sec-Intl.DisplayNames.prototype) | прототип | <Brief /> |
+| [12.2.2 Intl.DisplayNames.supportedLocalesOf ( locales \[ , options \] )](https://tc39.es/ecma402/2026/#sec-Intl.DisplayNames.supportedLocalesOf) | языки; раздел 12 | <Brief /> |
+| [12.2.3 Internal slots](https://tc39.es/ecma402/2026/#sec-Intl.DisplayNames-internal-slots) | ключей нет, данные — CLDR; раздел 2 | <Brief /> |
+| [12.3 Properties of the Intl.DisplayNames Prototype Object](https://tc39.es/ecma402/2026/#sec-properties-of-intl-displaynames-prototype-object) | прототип — не `DisplayNames` | <Brief /> |
+| [12.3.1 Intl.DisplayNames.prototype.constructor](https://tc39.es/ecma402/2026/#sec-Intl.DisplayNames.prototype.constructor) | ссылка на конструктор | <Brief /> |
+| [12.3.2 Intl.DisplayNames.prototype.resolvedOptions ( )](https://tc39.es/ecma402/2026/#sec-Intl.DisplayNames.prototype.resolvedOptions) | таблица 18; раздел 3 | <Brief /> |
+| [12.3.3 Intl.DisplayNames.prototype.of ( code )](https://tc39.es/ecma402/2026/#sec-Intl.DisplayNames.prototype.of) | шаги 3, 4, 6–8; раздел 4 | <Brief /> |
+| [12.3.4 Intl.DisplayNames.prototype \[ %Symbol.toStringTag% \]](https://tc39.es/ecma402/2026/#sec-intl.displaynames.prototype-%25symbol.tostringtag%25) | `[object Intl.DisplayNames]` | <Brief /> |
+| [12.4 Properties of Intl.DisplayNames Instances](https://tc39.es/ecma402/2026/#sec-properties-of-intl-displaynames-instances) | слоты экземпляра | <Brief /> |
+| [12.5 Abstract Operations for DisplayNames Objects](https://tc39.es/ecma402/2026/#sec-intl-displaynames-abstracts) | операции для `DisplayNames` | <Brief /> |
+| [12.5.1 CanonicalCodeForDisplayNames ( type, code )](https://tc39.es/ecma402/2026/#sec-canonicalcodefordisplaynames) | грамматика и регистр; разделы 4, 5 | <Brief /> |
+| [12.5.2 IsValidDateTimeFieldCode ( field )](https://tc39.es/ecma402/2026/#sec-isvaliddatetimefieldcode) | таблица 19; раздел 4 | <Brief /> |
+| [13 DurationFormat Objects](https://tc39.es/ecma402/2026/#durationformat-objects) | длительности; разделы 7–12 | <Brief /> |
+| [13.1 The Intl.DurationFormat Constructor](https://tc39.es/ecma402/2026/#sec-intl-durationformat-constructor) | конструктор; раздел 8 | <Full /> |
+| [13.1.1 Intl.DurationFormat ( \[ locales \[ , options \] \] )](https://tc39.es/ecma402/2026/#sec-Intl.DurationFormat) | шаги 1, 3, 12, 15, 16; раздел 8 | <Brief /> |
+| [13.2 Properties of the Intl.DurationFormat Constructor](https://tc39.es/ecma402/2026/#sec-properties-of-intl-durationformat-constructor) | свойства конструктора | <Brief /> |
+| [13.2.1 Intl.DurationFormat.prototype](https://tc39.es/ecma402/2026/#sec-Intl.DurationFormat.prototype) | прототип | <Brief /> |
+| [13.2.2 Intl.DurationFormat.supportedLocalesOf ( locales \[ , options \] )](https://tc39.es/ecma402/2026/#sec-Intl.DurationFormat.supportedLocalesOf) | языки; раздел 12 | <Brief /> |
+| [13.2.3 Internal slots](https://tc39.es/ecma402/2026/#sec-Intl.DurationFormat-internal-slots) | ключ `nu`, \[\[DigitalFormat\]\]; раздел 9 | <Brief /> |
+| [13.3 Properties of the Intl.DurationFormat Prototype Object](https://tc39.es/ecma402/2026/#sec-properties-of-intl-durationformat-prototype-object) | прототип — не `DurationFormat` | <Brief /> |
+| [13.3.1 Intl.DurationFormat.prototype.constructor](https://tc39.es/ecma402/2026/#sec-Intl.DurationFormat.prototype.constructor) | ссылка на конструктор | <Brief /> |
+| [13.3.2 Intl.DurationFormat.prototype.resolvedOptions ( )](https://tc39.es/ecma402/2026/#sec-Intl.DurationFormat.prototype.resolvedOptions) | таблица 21; раздел 8 | <Brief /> |
+| [13.3.3 Intl.DurationFormat.prototype.format ( duration )](https://tc39.es/ecma402/2026/#sec-Intl.DurationFormat.prototype.format) | ToDurationRecord; разделы 7, 10 | <Brief /> |
+| [13.3.4 Intl.DurationFormat.prototype.formatToParts ( duration )](https://tc39.es/ecma402/2026/#sec-Intl.DurationFormat.prototype.formatToParts) | части с `unit`; раздел 11 | <Brief /> |
+| [13.3.5 Intl.DurationFormat.prototype \[ %Symbol.toStringTag% \]](https://tc39.es/ecma402/2026/#sec-Intl.DurationFormat.prototype-%25symbol.tostringtag%25) | `[object Intl.DurationFormat]` | <Brief /> |
+| [13.4 Properties of Intl.DurationFormat Instances](https://tc39.es/ecma402/2026/#sec-properties-of-intl-durationformat-instances) | слоты экземпляра | <Brief /> |
+| [13.5 Abstract Operations for DurationFormat Objects](https://tc39.es/ecma402/2026/#sec-intl-durationformat-abstracts) | операции для `DurationFormat` | <Brief /> |
+| [13.5.1 Duration Records](https://tc39.es/ecma402/2026/#sec-duration-records) | таблица 22: десять полей | <Brief /> |
+| [13.5.2 ToIntegerIfIntegral ( argument )](https://tc39.es/ecma402/2026/#sec-tointegerifintegral) | только целые; раздел 10 | <Brief /> |
+| [13.5.3 ToDurationRecord ( input )](https://tc39.es/ecma402/2026/#sec-todurationrecord) | что можно передать; раздел 10 | <Brief /> |
+| [13.5.4 DurationSign ( duration )](https://tc39.es/ecma402/2026/#sec-durationsign) | знак; раздел 11 | <Brief /> |
+| [13.5.5 IsValidDuration ( years, months, weeks, days, hours, minutes, seconds, milliseconds, microseconds, nanoseconds )](https://tc39.es/ecma402/2026/#sec-isvalidduration) | один знак и пределы; раздел 10 | <Brief /> |
+| [13.5.6 GetDurationUnitOptions ( unit, options, baseStyle, stylesList, digitalBase, prevStyle, twoDigitHours )](https://tc39.es/ecma402/2026/#sec-getdurationunitoptions) | стиль и показ единицы; раздел 8 | <Brief /> |
+| [13.5.7 ComputeFractionalDigits ( durationFormat, duration )](https://tc39.es/ecma402/2026/#sec-computefractionaldigits) | доли секунды; раздел 9 | <Brief /> |
+| [13.5.8 NextUnitFractional ( durationFormat, unit )](https://tc39.es/ecma402/2026/#sec-nextunitfractional) | дробная ли следующая единица | <Brief /> |
+| [13.5.9 FormatNumericHours ( durationFormat, hoursValue, signDisplayed )](https://tc39.es/ecma402/2026/#sec-formatnumerichours) | часы цифрами; раздел 9 | <Brief /> |
+| [13.5.10 FormatNumericMinutes ( durationFormat, minutesValue, hoursDisplayed, signDisplayed )](https://tc39.es/ecma402/2026/#sec-formatnumericminutes) | минуты цифрами | <Brief /> |
+| [13.5.11 FormatNumericSeconds ( durationFormat, secondsValue, minutesDisplayed, signDisplayed )](https://tc39.es/ecma402/2026/#sec-formatnumericseconds) | секунды и `trunc`; раздел 9 | <Brief /> |
+| [13.5.12 FormatNumericUnits ( durationFormat, duration, firstNumericUnit, signDisplayed )](https://tc39.es/ecma402/2026/#sec-formatnumericunits) | «1:05:07»; раздел 9 | <Brief /> |
+| [13.5.13 IsFractionalSecondUnitName ( unit )](https://tc39.es/ecma402/2026/#sec-isfractionalsecondunitname) | мс, мкс, нс | <Brief /> |
+| [13.5.14 ListFormatParts ( durationFormat, partitionedPartsList )](https://tc39.es/ecma402/2026/#sec-listformatparts) | склейка через `ListFormat`; раздел 11 | <Brief /> |
+| [13.5.15 PartitionDurationFormatPattern ( durationFormat, duration )](https://tc39.es/ecma402/2026/#sec-partitiondurationformatpattern) | цикл по единицам; разделы 9, 11 | <Brief /> |
+| [19 Segmenter Objects](https://tc39.es/ecma402/2026/#segmenter-objects) | графемы, слова, предложения; разделы 13–15 | <Brief /> |
+| [19.1 The Intl.Segmenter Constructor](https://tc39.es/ecma402/2026/#sec-intl-segmenter-constructor) | конструктор; раздел 14 | <Full /> |
+| [19.1.1 Intl.Segmenter ( \[ locales \[ , options \] \] )](https://tc39.es/ecma402/2026/#sec-intl.segmenter) | шаги 1, 4, 8; раздел 14 | <Brief /> |
+| [19.2 Properties of the Intl.Segmenter Constructor](https://tc39.es/ecma402/2026/#sec-properties-of-intl-segmenter-constructor) | свойства конструктора | <Brief /> |
+| [19.2.1 Intl.Segmenter.prototype](https://tc39.es/ecma402/2026/#sec-intl.segmenter.prototype) | прототип | <Brief /> |
+| [19.2.2 Intl.Segmenter.supportedLocalesOf ( locales \[ , options \] )](https://tc39.es/ecma402/2026/#sec-intl.segmenter.supportedlocalesof) | языки; раздел 12 | <Brief /> |
+| [19.2.3 Internal slots](https://tc39.es/ecma402/2026/#sec-intl.segmenter-internal-slots) | ключей нет; раздел 14 | <Brief /> |
+| [19.3 Properties of the Intl.Segmenter Prototype Object](https://tc39.es/ecma402/2026/#sec-properties-of-intl-segmenter-prototype-object) | прототип — не `Segmenter` | <Brief /> |
+| [19.3.1 Intl.Segmenter.prototype.constructor](https://tc39.es/ecma402/2026/#sec-intl.segmenter.prototype.constructor) | ссылка на конструктор | <Brief /> |
+| [19.3.2 Intl.Segmenter.prototype.resolvedOptions ( )](https://tc39.es/ecma402/2026/#sec-intl.segmenter.prototype.resolvedoptions) | таблица 34; раздел 14 | <Brief /> |
+| [19.3.3 Intl.Segmenter.prototype.segment ( string )](https://tc39.es/ecma402/2026/#sec-intl.segmenter.prototype.segment) | ToString и Segments; раздел 14 | <Brief /> |
+| [19.3.4 Intl.Segmenter.prototype \[ %Symbol.toStringTag% \]](https://tc39.es/ecma402/2026/#sec-intl.segmenter.prototype-%25symbol.tostringtag%25) | `[object Intl.Segmenter]` | <Brief /> |
+| [19.4 Properties of Intl.Segmenter Instances](https://tc39.es/ecma402/2026/#sec-properties-of-intl-segmenter-instances) | слоты экземпляра | <Brief /> |
+| [19.5 Segments Objects](https://tc39.es/ecma402/2026/#sec-segments-objects) | объект Segments; раздел 14 | <Full /> |
+| [19.5.1 CreateSegmentsObject ( segmenter, string )](https://tc39.es/ecma402/2026/#sec-createsegmentsobject) | Segments из строки; раздел 14 | <Brief /> |
+| [19.5.2 The %IntlSegmentsPrototype% Object](https://tc39.es/ecma402/2026/#sec-%25intlsegmentsprototype%25-object) | `containing` и итератор; раздел 14 | <Brief /> |
+| [19.5.3 Properties of Segments Instances](https://tc39.es/ecma402/2026/#sec-properties-of-segments-instances) | слоты Segments | <Brief /> |
+| [19.6 Segment Iterator Objects](https://tc39.es/ecma402/2026/#sec-segment-iterator-objects) | итератор; раздел 14 | <Brief /> |
+| [19.6.1 CreateSegmentIterator ( segmenter, string )](https://tc39.es/ecma402/2026/#sec-createsegmentiterator) | новый итератор; раздел 14 | <Brief /> |
+| [19.6.2 The %IntlSegmentIteratorPrototype% Object](https://tc39.es/ecma402/2026/#sec-%25intlsegmentiteratorprototype%25-object) | наследует от Iterator; раздел 14 | <Brief /> |
+| [19.6.3 Properties of Segment Iterator Instances](https://tc39.es/ecma402/2026/#sec-properties-of-segment-iterator-instances) | таблица 35: слоты | <Brief /> |
+| [19.7 Segment Data Objects](https://tc39.es/ecma402/2026/#sec-segment-data-objects) | данные сегмента; раздел 14 | <Brief /> |
+| [19.7.1 CreateSegmentDataObject ( segmenter, string, startIndex, endIndex )](https://tc39.es/ecma402/2026/#sec-createsegmentdataobject) | `isWordLike`; разделы 14, 15 | <Brief /> |
+| [19.8 Abstract Operations for Segmenter Objects](https://tc39.es/ecma402/2026/#sec-intl-segmenter-abstracts) | операции для `Segmenter` | <Brief /> |
+| [19.8.1 FindBoundary ( segmenter, string, startIndex, direction )](https://tc39.es/ecma402/2026/#sec-findboundary) | граница — дело реализации; разделы 14, 15 | <Brief /> |
+| [MDN: Intl.DisplayNames](https://developer.mozilla.org/en-US/docs/Web/JavaScript/Reference/Global_Objects/Intl/DisplayNames) | имена по кодам; разделы 2, 4 | <Full /> |
+| [MDN: Intl.DisplayNames() constructor](https://developer.mozilla.org/en-US/docs/Web/JavaScript/Reference/Global_Objects/Intl/DisplayNames/DisplayNames) | настройки; разделы 3, 6 | <Full /> |
+| [MDN: Intl.DisplayNames.prototype.of()](https://developer.mozilla.org/en-US/docs/Web/JavaScript/Reference/Global_Objects/Intl/DisplayNames/of) | коды и `fallback`; разделы 4, 5 | <Full /> |
+| [MDN: Intl.DisplayNames.prototype.resolvedOptions()](https://developer.mozilla.org/en-US/docs/Web/JavaScript/Reference/Global_Objects/Intl/DisplayNames/resolvedOptions) | итоговые настройки; раздел 3 | <Brief /> |
+| [MDN: Intl.DisplayNames.supportedLocalesOf()](https://developer.mozilla.org/en-US/docs/Web/JavaScript/Reference/Global_Objects/Intl/DisplayNames/supportedLocalesOf) | языки; раздел 12 | <Brief /> |
+| [MDN: Intl.DurationFormat](https://developer.mozilla.org/en-US/docs/Web/JavaScript/Reference/Global_Objects/Intl/DurationFormat) | длительности; разделы 7, 11 | <Full /> |
+| [MDN: Intl.DurationFormat() constructor](https://developer.mozilla.org/en-US/docs/Web/JavaScript/Reference/Global_Objects/Intl/DurationFormat/DurationFormat) | единицы и показ; раздел 8 | <Full /> |
+| [MDN: Intl.DurationFormat.prototype.format()](https://developer.mozilla.org/en-US/docs/Web/JavaScript/Reference/Global_Objects/Intl/DurationFormat/format) | что передать и что вернётся; разделы 10, 11 | <Full /> |
+| [MDN: Intl.DurationFormat.prototype.formatToParts()](https://developer.mozilla.org/en-US/docs/Web/JavaScript/Reference/Global_Objects/Intl/DurationFormat/formatToParts) | части; раздел 11 | <Brief /> |
+| [MDN: Intl.DurationFormat.prototype.resolvedOptions()](https://developer.mozilla.org/en-US/docs/Web/JavaScript/Reference/Global_Objects/Intl/DurationFormat/resolvedOptions) | итоговые настройки; раздел 8 | <Brief /> |
+| [MDN: Intl.DurationFormat.supportedLocalesOf()](https://developer.mozilla.org/en-US/docs/Web/JavaScript/Reference/Global_Objects/Intl/DurationFormat/supportedLocalesOf) | языки; раздел 12 | <Brief /> |
+| [MDN: Intl.Segmenter](https://developer.mozilla.org/en-US/docs/Web/JavaScript/Reference/Global_Objects/Intl/Segmenter) | деление текста; разделы 13, 15 | <Full /> |
+| [MDN: Intl.Segmenter.prototype.resolvedOptions()](https://developer.mozilla.org/en-US/docs/Web/JavaScript/Reference/Global_Objects/Intl/Segmenter/resolvedOptions) | итоговые настройки; раздел 14 | <Brief /> |
+| [MDN: Intl.Segmenter.prototype.segment()](https://developer.mozilla.org/en-US/docs/Web/JavaScript/Reference/Global_Objects/Intl/Segmenter/segment) | Segments; раздел 14 | <Full /> |
+| [MDN: Segments](https://developer.mozilla.org/en-US/docs/Web/JavaScript/Reference/Global_Objects/Intl/Segmenter/segment/Segments) | не массив; раздел 14 | <Full /> |
+| [MDN: Segments.prototype.containing()](https://developer.mozilla.org/en-US/docs/Web/JavaScript/Reference/Global_Objects/Intl/Segmenter/segment/Segments/containing) | сегмент по индексу; раздел 14 | <Brief /> |
+| [MDN: Segments.prototype\[Symbol.iterator\]()](https://developer.mozilla.org/en-US/docs/Web/JavaScript/Reference/Global_Objects/Intl/Segmenter/segment/Segments/Symbol.iterator) | перебор; разделы 14, 15 | <Brief /> |
+| [MDN: Intl.Segmenter() constructor](https://developer.mozilla.org/en-US/docs/Web/JavaScript/Reference/Global_Objects/Intl/Segmenter/Segmenter) | `granularity`; разделы 13, 14 | <Full /> |
+| [MDN: Intl.Segmenter.supportedLocalesOf()](https://developer.mozilla.org/en-US/docs/Web/JavaScript/Reference/Global_Objects/Intl/Segmenter/supportedLocalesOf) | языки; раздел 12 | <Brief /> |
+</Ref>
+
+<Cheatsheet>
+```js
+// new Intl.DisplayNames("ru", { type: "region" }).of("TM") — type обязателен; код страны — ПРОПИСНЫМИ
+// fallback: "none" — undefined вместо кода; код с ошибкой — RangeError всегда
+// new Intl.DurationFormat("ru", { style: "long" }).format({ hours: 1, minutes: 30 }) — единиц не пересчитывает
+// hours: "numeric" — минуты и секунды «00»; лишнее — secondsDisplay: "auto"
+// new Intl.Segmenter("tk", { granularity: "word" }).segment(text) — не массив; слова — isWordLike
+// tk: есть только у Segmenter; uz «есть», но слов нет — проверяйте текст
+```
+</Cheatsheet>
+
+<Selfcheck>
+1. Почему `new Intl.DisplayNames("ru", { type: "region" }).of("tm")` в Chrome — `tm`?
+   <Answer>По шагу 2.b CanonicalCodeForDisplayNames код стал бы «TM», но Chrome регистр страны не меняет, имени для «tm»
+   нет, и `fallback` возвращает код.</Answer>
+2. Что напечатает `new Intl.DurationFormat("ru", { hours: "numeric" }).format({ hours: 1 })` и почему?
+   <Answer>«1:00:00»: после числовых часов минуты и секунды — двузначные числа с показом `always` (13.5.6, шаги 2, 3.b
+   и 9).</Answer>
+3. Как из 90 минут получить «1 час 30 минут»?
+   <Answer>`Temporal.Duration.from({ minutes: 90 }).round({ largestUnit: "hours" })`: сам `DurationFormat` единиц не
+   переводит.</Answer>
+4. Чем отличаются `[..."👍🏽🇹🇲"].length` и число сегментов `Intl.Segmenter`?
+   <Answer>Кодовых точек четыре (рука, оттенок, две буквы флага), графем — две.</Answer>
+5. `supportedLocalesOf("uz")` вернул `["uz"]`. Значит ли это, что слова будут узбекские?
+   <Answer>Нет: в Chrome список языков и данные расходятся, `DurationFormat` пишет словами языка браузера.</Answer>
+</Selfcheck>
+
+<Sources>
+По материалам [MDN Web Docs](https://developer.mozilla.org/en-US/docs/Web/JavaScript/Reference/Global_Objects/Intl/DisplayNames)
+(Intl.DisplayNames, Intl.DurationFormat, Intl.Segmenter и их методы, авторы — Mozilla Contributors),
+лицензия [CC BY-SA 2.5](https://creativecommons.org/licenses/by-sa/2.5/); главный источник дня —
+спецификация [ECMA-402 2026](https://tc39.es/ecma402/2026/).
+Эта страница — [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/),
+условия целиком в [LICENSE](../../LICENSE).
+</Sources>

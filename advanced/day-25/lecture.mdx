@@ -334,12 +334,11 @@ e.suppressed.suppressed: Failed to read
 `suppressed` нового внешнего SuppressedError. Ни одна ошибка не потеряна. Сравните с днём 11: там ошибка в
 `finally` съедала исходную бесследно.
 
-## 9. Ошибка на странице MDN using {#mdn-error}
+## 9. Цепочка ошибок по шагам {#chain}
 
 Справочник [using](https://developer.mozilla.org/en-US/docs/Web/JavaScript/Reference/Statements/using) в разделе
-«Error handling» разбирает тот же случай — два ресурса `CantDisposeMe` и ошибку «Error in main block» — и
-рисует структуру так: снаружи `error` — «Can't dispose resource2», внутри `suppressed` — «Can't dispose
-resource1», рядом `error` — «Error in main block». Проверим в Chrome:
+«Error handling» разбирает тот же случай — два ресурса `CantDisposeMe` и ошибку «Error in main block». Кто окажется
+снаружи?
 
 ```js
 class CantDisposeMe {
@@ -365,9 +364,8 @@ suppressed.suppressed: Error in main block
 </ResultBox>
 
 Chrome делает по 7.5.4: `resource2` закрывается первым, его ошибка оборачивает исходную и уходит внутрь, а
-снаружи оказывается ошибка `resource1`, закрытого последним. Ровно так выходит и в учебнике MDN (раздел 8). На
-странице `using` уровни перепутаны: «Can't dispose resource1» стоит внутри, а «Error in main block» — в `error`,
-хотя исходная ошибка всегда оказывается в самом глубоком `suppressed`.
+снаружи оказывается ошибка `resource1`, закрытого последним. Исходная ошибка всегда в самом глубоком `suppressed`. Так
+же рисуют цепочку справочник и учебник MDN (раздел 8).
 
 ## 10. SuppressedError {#suppressed}
 
@@ -533,8 +531,8 @@ Example done 2\
 Microtask done 2
 </ResultBox>
 
-С `await using` функция завершилась на одну микрозадачу позже — как и обещает MDN. Второй пример той же страницы —
-две функции сразу, у второй необязательный ресурс равен `null`:
+С `await using` функция завершилась на одну микрозадачу позже — как и обещает MDN. Теперь две функции сразу, у второй
+необязательный ресурс равен `null`:
 
 ```js
 class Resource {
@@ -559,14 +557,39 @@ Disposing resource required 2\
 Disposing resource required 1
 </ResultBox>
 
-У MDN последние две строки идут наоборот — «required 1», потом «required 2», — с пояснением, что `null` дал
-лишнее ожидание. Пройдём по шагам 7.5.4. Обе функции закрыли `another` и ждут — микрозадача 1. В первой
-следующий ресурс `optional`: он закрывается и снова ждёт. Во второй следующий — пустая запись от `null`: шаг 4.f
-только ставит флаг, а `required 2` — ресурс async-dispose, шаг 4.d его не касается, и в шаге 5 ожидание уже было.
-Значит, `required 2` закрывается в той же микрозадаче, что `optional`, а `required 1` — в следующей. Chrome прав;
-пример MDN описывает правило, которого в стандарте нет ни в черновике, ни в тексте предложения 2024 года.
+Шаги 7.5.4: обе функции закрыли `another` и ждут — микрозадача 1. В первой следующий ресурс `optional`: он
+закрывается и снова ждёт. Во второй следующий — пустая запись от `null`: шаг 4.f только ставит флаг, а `required 2` —
+ресурс async-dispose, шаг 4.d его не касается. Значит, `required 2` закрывается в той же микрозадаче, что `optional`.
 
-<Scheme src="scheme-ticks.svg">Пример MDN по микрозадачам: где на самом деле закрывается required 2</Scheme>
+<Scheme src="scheme-ticks.svg">Два вызова по микрозадачам: где закрывается required 2</Scheme>
+
+А когда `null` в блоке единственный, срабатывает шаг 5. Второй пример MDN:
+
+```js
+class Resource {
+  #name;
+  constructor(name) { this.#name = name; }
+  async [Symbol.asyncDispose]() { console.log("Disposing resource " + this.#name); }
+}
+async function example(id, createOptionalResource) {
+  {
+    await using optional = createOptionalResource ? new Resource("optional") : null;
+  }
+  console.log("Continuing " + id);
+}
+example(1, true);
+example(2, false);
+console.log("Both calls have started");
+```
+
+<ResultBox>
+Disposing resource optional\
+Both calls have started\
+Continuing 1\
+Continuing 2
+</ResultBox>
+
+Без `null` «Continuing 2» вышло бы раньше «Both calls have started» — лишнее ожидание видно.
 
 ## 15. DisposableStack {#stack}
 
@@ -818,7 +841,7 @@ console.log(log.join(" | "));
 4. Зачем `move()`, если есть `dispose()`?
    <Answer>`move()` ничего не закрывает: переносит записи в новый стек и помечает старый закрытым. Так функция
    открывает ресурсы «всё или ничего» и отдаёт их наружу.</Answer>
-5. Почему в примере MDN с двумя вызовами `required 2` закрывается раньше `required 1`?
+5. Почему в примере с двумя вызовами (раздел 14) `required 2` закрывается раньше `required 1`?
    <Answer>`null` в `await using` только ставит флаг (шаг 4.f); ждут перед синхронным ресурсом (4.d) или в конце,
    если ожиданий ещё не было (5). `required 2` асинхронный, ожидание уже было — он закрывается в той же микрозадаче,
    что `optional`.</Answer>

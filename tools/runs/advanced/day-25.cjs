@@ -8,9 +8,9 @@
 // the draft on 24.06.2026, after the 2026 edition): tools/.cache/ecma262-draft-2026-11-12.html — "Draft ECMA-262 /
 // November 12, 2026", its attributes put in quotes like the 2026 file; links go to https://tc39.es/ecma262/#….
 // Checks: a result-box after a block equals its output; the cheatsheet runs without output; the experiments behind the
-// text — the MDN page using draws the SuppressedError of its own example the other way round (Chrome and 7.5.4 put
-// resource1 outside), the guide of MDN draws it right; the MDN example of two calls of await using gives required 2
-// before required 1, and the same without the null resource — the null adds no await before an async resource; a null
+// text — the MDN page using and the guide of MDN draw the SuppressedError as Chrome and 7.5.4 (resource1 outside); the
+// two calls of section 14 give required 2 before required 1, and the same without the null resource — the null adds no
+// await before an async resource; alone in a block it adds one (step 5): without it «Continuing 2» comes first; a null
 // await using before a sync resource awaits (step 4.d: a microtask comes before the function settles, not so without
 // it); an array iterator has [Symbol.dispose] but no return; the folder of day 22; every English quote of the lecture
 // («…») is in the draft clauses of the day, the 27 MDN pages of the day or the output of Chrome; every step it names
@@ -28,15 +28,18 @@
 // and both close throw (try…finally keeps one error, a stack glues its own two first — 27.3.3.4 step 5, two using glue
 // around the error of read), a DisposableStack refuses an async-only resource, for…of with break closes the generator;
 // the steps of 27.1.4.1, the quotes, the link and the footer.
+// MDN is read from tools/.cache/mdn-day-25 — the 27 pages of the day at one commit of mdn/content (29.11.2026, the hash is
+// in its file COMMIT), not from the clone of the other runs (18.09.2026): there using and await using still have the two
+// mistakes the first version of the lecture described; MDN has corrected them. To get the pages again:
+// https://raw.githubusercontent.com/mdn/content/<COMMIT>/files/en-us/web/javascript/<path>/index.md
 // Playwright comes from NODE_PATH, see the header of tools/check-day.sh.
 const { chromium } = require('playwright');
 const builtSite = require('../../lib/site.cjs'); // the built site (site/out) — stage 4 of the move to Next.js
 const path = require('node:path');
 const fs = require('node:fs');
-const { execFileSync } = require('node:child_process');
 
 const ROOT = path.join(__dirname, '../../..');
-const MDN_GIT = path.join(ROOT, 'tools/.cache/mdn-content.git');
+const MDN_DIR = path.join(ROOT, 'tools/.cache/mdn-day-25');
 const DAY = path.join(ROOT, 'advanced/day-25');
 const DAY22 = path.join(ROOT, 'advanced/day-22');
 const DRAFT = path.join(ROOT, 'tools/.cache/ecma262-draft-2026-11-12.html');
@@ -216,9 +219,9 @@ const swap = (code, from, to) => (code.split(from).length === 2 ? code.replace(f
   const js = items.filter((x) => x.kind === 'code' && x.lang === 'js');
   const blocks = js.filter((x) => !x.file && !x.cheat);
   const boxes = items.filter((x) => x.kind === 'box');
-  check(js.length === 22 && js.filter((x) => x.file).length === 0 && js.filter((x) => x.cheat).length === 1 && blocks.length === 21
-    && items.filter((x) => x.kind === 'code' && x.lang !== 'js').length === 0 && boxes.length === 21,
-  `lecture: 22 js blocks (21 with a result-box and the cheatsheet), 21 result-boxes (${js.length}, ${boxes.length})`);
+  check(js.length === 23 && js.filter((x) => x.file).length === 0 && js.filter((x) => x.cheat).length === 1 && blocks.length === 22
+    && items.filter((x) => x.kind === 'code' && x.lang !== 'js').length === 0 && boxes.length === 22,
+  `lecture: 23 js blocks (22 with a result-box and the cheatsheet), 22 result-boxes (${js.length}, ${boxes.length})`);
   check(!!indexHtml && indexHtml.includes('<script type="module" src="main.js"></script>')
     && lectureText.includes('Блоки дня — это main.js в папке дня 22: страница грузит его модулем, а в модуле можно и await, и using на верхнем уровне.'),
   'lecture 1: the blocks are main.js of the folder of day 22 — its index.html loads main.js as a module');
@@ -237,7 +240,7 @@ const swap = (code, from, to) => (code.split(from).length === 2 ? code.replace(f
     check(same(out, it.lines), `${label}: result-box = output ${JSON.stringify(out)}`);
     last = null;
   }
-  check(n === 21, `lecture: every result-box had a block before it (${n})`);
+  check(n === 22, `lecture: every result-box had a block before it (${n})`);
   const outputs = boxes.flatMap((x) => x.lines).join(LF);
 
   // the cheatsheet runs without output
@@ -246,7 +249,7 @@ const swap = (code, from, to) => (code.split(from).length === 2 ? code.replace(f
     check(out.length === 0, `lecture (cheatsheet) runs without output or error ${JSON.stringify(out)}`);
   }
 
-  // section 14: the MDN example of two calls without the null resource gives the same order — the null adds no await
+  // section 14: the two calls without the null resource give the same order — the null adds no await
   // before an async resource; a null before a sync resource awaits (step 4.d) — without it the function settles first
   {
     const out = await runFolder(b, page(`class Resource {
@@ -269,6 +272,20 @@ example2();`), { lines: 5 });
     noNullSame = !!twoCalls && twoCalls.section === 14 && same(out, twoCalls.lines);
     check(noNullSame,
       `lecture 14: without the null resource in the second call the order is the same — ${JSON.stringify(out)}`);
+    const alone = boxes.find((x) => x.lines[0] === 'Disposing resource optional' && x.lines.includes('Both calls have started'));
+    const noNullBlock = await runFolder(b, page(`class Resource { #name; constructor(name) { this.#name = name; } async [Symbol.asyncDispose]() { console.log("Disposing resource " + this.#name); } }
+async function example(id, c) {
+  {
+    if (c) { await using optional = new Resource("optional"); }
+  }
+  console.log("Continuing " + id);
+}
+example(1, true);
+example(2, false);
+console.log("Both calls have started");`), { lines: 4 });
+    check(!!alone && alone.section === 14 && same(noNullBlock, ['Disposing resource optional', 'Continuing 2', 'Both calls have started', 'Continuing 1'])
+      && lectureText.includes('Без null «Continuing 2» вышло бы раньше «Both calls have started» — лишнее ожидание видно.'),
+    `lecture 14: a null alone in a block awaits (step 5) — without it «Continuing 2» comes before «Both calls have started» ${JSON.stringify(noNullBlock)}`);
     const withNull = await runFolder(b, page(`const res = (name) => ({ [Symbol.dispose]() { console.log("закрыт " + name); } });
 async function f() {
   using s = res("sync");
@@ -436,7 +453,9 @@ console.log(log.join(" | "));`), { lines: 1 });
   `draft: ECMAScript 2027, «Draft ECMA-262 / November 12, 2026»; DisposableStack is not in ECMA-262 2026; table 1 of the well-known symbols — ${symbols(spec)} rows (2026: ${symbols(spec26)})`);
 
   // MDN pages of the day
-  const mdn = (p) => execFileSync('git', ['-C', MDN_GIT, 'show', `HEAD:files/en-us/web/javascript/${p.toLowerCase()}/index.md`], { encoding: 'utf8' });
+  const mdn = (p) => fs.readFileSync(path.join(MDN_DIR, p.toLowerCase(), 'index.md'), 'utf8');
+  const mdnCommit = fs.readFileSync(path.join(MDN_DIR, 'COMMIT'), 'utf8').trim();
+  console.log(`MDN ${mdnCommit}`);
   // a comment of a code block that goes on in the next line is one sentence: "has been\n    // added" → "has been added"
   const plain = (md) => md.replace(/\n[ \t]*\/\/ /g, ' ').replace(/\{\{\w+\("[^"]*",\s*"([^"]+)"[^)]*\)\}\}/g, '$1').replace(/\{\{\w+\("([^"]+)"\)\}\}/g, '$1').replace(/\[([^\]]+)\]\([^)]+\)/g, '$1')
     .replace(/`/g, '').replace(/\*\*/g, '').replace(/\b_([^_]+)_\b/g, '$1').replace(/\s+/g, ' ');
@@ -458,7 +477,7 @@ console.log(log.join(" | "));`), { lines: 1 });
     const corpus = [...ids.map(f), ...Object.values(M), outputs].join(' ');
     const quotes = [...lectureText.matchAll(/«([A-Za-z][^»]*)»/g)].map((m) => m[1].replace(/\s+/g, ' '));
     const missing = quotes.filter((x) => !corpus.includes(x));
-    check(quotes.length >= 30 && missing.length === 0, `quotes: ${quotes.length} English quotes of the lecture, not found in the draft clauses of the day, the 27 MDN pages or the output of Chrome: ${missing.join(' | ') || 'none'}`);
+    check(quotes.length >= 26 && missing.length === 0, `quotes: ${quotes.length} English quotes of the lecture, not found in the draft clauses of the day, the 27 MDN pages or the output of Chrome: ${missing.join(' | ') || 'none'}`);
     // the quotes the lecture gives to the draft: each in its place of the lecture and in its own clause (a phrase that
     // is also on MDN would pass the corpus above)
     const fromDraft = [
@@ -472,7 +491,7 @@ console.log(log.join(" | "));`), { lines: 1 });
     check(lost.length === 0, `quotes: ${fromDraft.length} quotes the lecture gives to the draft stand in their places and in their clauses (7.5.4, 16.1.1, 7.5.2, 27.2.1.1 twice): ${lost.join(' | ') || 'all'}`);
     const nquotes = [...notesText.matchAll(/«([A-Za-z][^»]*)»/g)].map((m) => m[1].replace(/\s+/g, ' '));
     const nmissing = nquotes.filter((x) => !corpus.includes(x));
-    check(nquotes.length >= 6 && nmissing.length === 0
+    check(nquotes.length >= 5 && nmissing.length === 0
       && notesText.replace(/\s+/g, ' ').includes('прямо в case (14.12.1) — «It is a Syntax Error if ContainsUsing of StatementList is true»')
       && nquotes.includes('A DisposableStack is not exactly a "stack" in terms of its interface') && nquotes.includes('Assignment to using variable.'),
     `student: ${nquotes.length} English quotes of the notes — the draft (16.1.1 and 14.12.1, in its place), MDN, the output of Chrome; not found: ${nmissing.join(' | ') || 'none'}`);
@@ -513,23 +532,31 @@ console.log(log.join(" | "));`), { lines: 1 });
     'student: the footer names the MDN pages and the draft of ECMA-262 2027 of 12 November 2026; MDN is linked once; section numbers without links');
   }
 
-  // section 9: the MDN page using draws its own example the other way round; the guide draws the same case right
+  // section 9: the MDN page using and its guide draw the same chain as Chrome and 7.5.4
   {
     const box9 = boxes.find((x) => x.section === 9);
-    check(usingPage.includes(`  suppressed: SuppressedError: An error was suppressed during disposal${LF}    suppressed: Error: Can't dispose resource1${LF}    error: Error: Error in main block${LF}  error: Error: Can't dispose resource2`)
+    check(usingPage.replace(/\r/g, '').includes(`  suppressed: SuppressedError: An error was suppressed during disposal${LF}    suppressed: Error: Error in main block${LF}    error: Error: Can't dispose resource2${LF}  error: Error: Can't dispose resource1`)
       && !!box9 && same(box9.lines, ["error: Can't dispose resource1", "suppressed.error: Can't dispose resource2", 'suppressed.suppressed: Error in main block'])
-      && lectureText.includes("снаружи error — «Can't dispose resource2», внутри suppressed — «Can't dispose resource1», рядом error — «Error in main block»"),
-    'lecture 9: MDN using («Error handling») puts resource2 outside and «Error in main block» as an error inside; Chrome puts resource1 outside and the error of the block deepest');
+      && lectureText.includes('Исходная ошибка всегда в самом глубоком suppressed. Так же рисуют цепочку справочник и учебник MDN (раздел 8).'),
+    'lecture 9: MDN using («Error handling») puts resource1 outside and «Error in main block» deepest, as Chrome and as the lecture says');
     check(hasAll(guide, ['console.error(e.error); // Error: Failed to release lock on reader', 'console.error(e.suppressed.suppressed); // Error: Failed to read', 'console.error(e.suppressed.error); // Error: Failed to release lock on writer']),
       'lecture 8: the guide of MDN draws the chain as Chrome gives it — e.error reader, e.suppressed.error writer, e.suppressed.suppressed the error of the body');
   }
 
-  // section 14: MDN gives required 1 before required 2 and explains it with the null; its first example is right
+  // section 14: the two examples of MDN await using are those of the lecture, with the output Chrome gives
   {
-    check(awaitUsing.includes(`// Disposing resource optional${LF}// Disposing resource required 1${LF}// Disposing resource required 2`)
-      && awaitUsing.includes('the `required 2` resource is disposed in the same tick as `required 1`')
+    check(awaitUsing.includes(`// Disposing resource optional${LF}// Both calls have started${LF}// Continuing 1${LF}// Continuing 2`)
+      && awaitUsing.includes('If the `optional` resource did not cause a redundant `await`, then the second call would have proceeded earlier')
+      && !/required 1|required 2/.test(awaitUsing)
+      && same(boxes.find((x) => x.lines.includes('Both calls have started'))?.lines, ['Disposing resource optional', 'Both calls have started', 'Continuing 1', 'Continuing 2'])
       && awaitUsing.includes(`// Example call${LF}// Microtask done${LF}// Example done`) && awaitUsing.includes(`// Example call${LF}// Example done${LF}// Microtask done`),
-    'lecture 14: MDN await using — the output of two calls has required 1 before required 2 (Chrome: the other way); its first example (Example call, Microtask done, Example done) is the one Chrome gives');
+    'lecture 14: MDN await using — its two examples (Example call…, the block with a null) print what Chrome gives and what the lecture shows');
+    const svg = fs.readFileSync(path.join(DAY, 'scheme-ticks.svg'), 'utf8');
+    const stale = ['ошибка на странице', 'ошибки MDN', 'ошибка MDN', 'уровни перепутаны', 'Chrome прав', 'идут наоборот', 'рисует цепочку наоборот', 'MDN ждёт', 'MDN: required', 'Пример MDN по микрозадачам', 'в примере MDN с двумя вызовами', 'Пример MDN с двумя вызовами'];
+    const back = [['lecture', lectureText], ['student', notesText], ['tasks', tasksText], ['scheme', svg], ['selfcheck', flat(builtSite.htmlOfFile(path.join(DAY, 'lecture.html')))]].flatMap(([p, x]) => stale.filter((s) => x.toLowerCase().includes(s.toLowerCase())).map((s) => `${p}: ${s}`));
+    check(/^[0-9a-f]{40} 2026-11-29T/.test(mdnCommit) && back.length === 0, `no page of the day calls a place of MDN a mistake that MDN has corrected: ${back.join(' | ') || 'none'}`);
+    check(hasAll(notesText.replace(/\s+/g, ' '), ['Цепочка SuppressedError: снаружи ошибка ресурса, закрытого последним, исходная — глубже всех', 'null в await using перед асинхронным ресурсом ожидания не добавляет']),
+      'student: the remember of the notes says the same of the chain and of null as the lecture');
   }
 
   // the MDN texts the lecture retells

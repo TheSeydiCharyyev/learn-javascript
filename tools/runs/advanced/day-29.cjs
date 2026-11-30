@@ -28,9 +28,9 @@
 // 3 — the reference lessonTime(minutes, lang) in three languages, "" for zero and «0 минут»; 4 — the reference
 // textInfo(text, lang); their English quotes (one of ECMA-402, two of MDN in their places), what they retell, the steps of
 // their tables and the footer.
-// The limits: for nine general sentences of the lecture and the notes a search for what would break them — fractions,
+// The limits: for thirteen general sentences of the lecture and the notes a search for what would break them — fractions,
 // parts without unit, isWordLike, the case of fields, errors against fallback (18 000 codes), display by default, zero
-// against every set of options.
+// against every set of options, the capital letters of names, recalculation (4000 durations), groups of digits, narrow.
 // The tasks: the 3 blocks to predict print what EXPECT says; every line of the 6 examples holds with the reference
 // solutions (SOLUTIONS, an awaited check) and every wrong solution of WRONG fails at least one line of its example; the
 // experiments of the criteria — the language of the browser behind "ky", the Turkish i, rounding without trunc, a zero that
@@ -380,8 +380,8 @@ console.log(Object.getOwnPropertyNames(Intl).filter((k) => /^[A-Zv]/.test(k) && 
   const F = (i) => facts[i] ?? '';
   const says = (...parts) => parts.every((p) => lectureText.includes(p));
   check(facts.length === 29, `the experiments print 29 lines (${facts.length})`);
-  check(F(0) === 'true true true true true false' && says('С большой буквы в русском только страны: подпись в начале строки правите сами.'),
-    `lecture 2: in Russian languages, currencies, scripts, fields and calendars begin with a small letter, countries with a capital ${JSON.stringify(F(0))}`);
+  check(F(0) === 'true true true true true false' && says('Имена языков и письменностей в русском — с маленькой буквы: подпись в начале строки правите сами.'),
+    `lecture 2: in Russian the names of languages and scripts begin with a small letter (of the others it is not said: see the limits) ${JSON.stringify(F(0))}`);
   check(F(1) === 'true ok | TypeError: invalid_argument | TypeError: invalid_argument | RangeError: Value x out of range for Intl.DisplayNames options property languageDisplay'
     && says('Классы дней 26–28 прощали пропущенные настройки, этот — нет.', 'Оба аргумента обязательны, поэтому length — 2.', 'languageDisplay читается всегда (шаг 17), но хранится только при type: "language" (шаг 20).'),
   `lecture 3: the other eight constructors (length 0) and Locale take no options, DisplayNames throws without them and without type; languageDisplay is checked for any type ${JSON.stringify(F(1))}`);
@@ -414,7 +414,7 @@ console.log(Object.getOwnPropertyNames(Intl).filter((k) => /^[A-Zv]/.test(k) && 
   check(F(11) === 'RangeError: Value numeric out of range for Intl.DurationFormat options property days | RangeError | 1,5 секунды | numeric | RangeError'
     && says('У миллисекунд и меньших единиц numeric становится fractional с показом auto (шаг 4): они печатаются дробью ближайшей старшей единицы, обычно секунд.'),
   `lecture 8: days have no numeric, milliseconds no 2-digit; numeric milliseconds are the fraction of the seconds (resolvedOptions: numeric) and cannot be shown always ${JSON.stringify(F(11))}`);
-  check(F(12) === '0:90:00 0:00:75 1234:00:00 100000:05:00 1:00:00 1:00:07 1:05' && says('Переноса нет и здесь: «0:90:00». Группы цифр выключены (13.5.9, шаг 9).'),
+  check(F(12) === '0:90:00 0:00:75 1234:00:00 100000:05:00 1:00:00 1:00:07 1:05' && says('Переноса нет и здесь: «0:90:00», только доли прибавляются к секундам — 59 секунд и 1500 миллисекунд дают «0:00:60,5». У числовых единиц группы цифр выключены (13.5.9, шаг 9).'),
     `lecture 9: no carry, no groups of digits; minutes stay between hours and seconds whatever their display is (13.5.12, 15.a) ${JSON.stringify(F(12))}`);
   check(F(13) === 'true 0:00:59 0:00:02,9' && says('Доли отбрасываются: roundingMode: "trunc" (13.5.11, шаг 14) — часы не покажут минуту, которая не прошла.'),
     `lecture 9: the fraction of a second is cut off — 1000 values with one digit, 59,999 with none, 1 s 1999 ms with one ${JSON.stringify(F(13))}`);
@@ -428,7 +428,7 @@ console.log(Object.getOwnPropertyNames(Intl).filter((k) => /^[A-Zv]/.test(k) && 
   check(F(17) === 'true -0:05:00 -0 часов 5 минут | true hour,,minute,second true'
     && says('Минус — только у первой показанной единицы', 'а ноль впереди становится отрицательным (4.h.iii.2.b)', 'unit — единица в единственном числе и без перевода.', 'Части без unit — от списка', 'у числовых единиц без unit ещё и разделитель между ними'),
   `lecture 11: one minus, at the first part; a zero in front is negative; the parts join to format, unit is singular English, parts without it are literals ${JSON.stringify(F(17))}`);
-  check(F(18) === 'true true 2m 5m 1 hr, 46 min, 40 sec | 1 heure, 46 minutes et 40 secondes' && says('В narrow месяцы и минуты — одна буква «m».', 'Chrome 158 — запятые'),
+  check(F(18) === 'true true 2m 5m 1 hr, 46 min, 40 sec | 1 heure, 46 minutes et 40 secondes' && says('В narrow у en месяцы и минуты — одна буква «m».', 'Chrome 158 — запятые'),
     `lecture 11: the literals are those of ListFormat with type "unit", digital joins days as short; narrow m twice; en short with commas, fr-FR as MDN prints it ${JSON.stringify(F(18))}`);
   check(F(19) === 'tk001,uz111,kk111,az111,tr111,fa111 1 час, 30 минуты | 1 час, 30 минуты | 1 час, 30 минуты | tk,tk,tk Туркменистан,Туркменистан,Туркменистан other many'
     && says('С tk честно: языка нет, ответил язык браузера. С uz хуже: supportedLocalesOf и locale говорят «есть», а слов в Chrome, кроме собственного имени «o‘zbek», нет, и он взял слова языка браузера — русские, но с узбекским правилом числа, поэтому «30 минуты».',
@@ -519,6 +519,43 @@ const rec = (i, o) => {
 rec(0, {});
 console.log(total > 4000, empty > 100, wrong);`);
     check(l8 === 'true true 0', `limits, lecture 7, 17, student: zero is "" exactly when no unit is always (over 4000 sets of options) ${JSON.stringify(l8)}`);
+    const l10 = await limit(`const A = [..."ABCDEFGHIJKLMNOPQRSTUVWXYZ"], a = A.map((x) => x.toLowerCase());
+const low = (s) => s === s[0].toLowerCase() + s.slice(1), dn = (type) => new Intl.DisplayNames("ru", { type, fallback: "none" });
+const L = dn("language"), S = dn("script"), R = dn("region");
+let langs = 0, scripts = 0, big = 0, small = 0;
+for (const x of a) for (const y of a) for (const z of ["", ...a]) { const s = L.of(x + y + z); if (s) { langs++; if (!low(s)) big++; } }
+for (const x of A) for (const y of a) for (const z of a) for (const w of a) { const s = S.of(x + y + z + w); if (s) { scripts++; if (!low(s)) big++; } }
+for (const x of A) for (const y of A) { const s = R.of(x + y); if (s && low(s)) small++; }
+console.log(langs > 300, scripts > 100, big, small > 0, R.of("BV"), new Intl.DisplayNames("ru", { type: "dateTimeField" }).of("dayPeriod"));`);
+    check(l10 === 'true true 0 true о-в Буве AM/PM', `limits, lecture 2: every name of a language and a script in Russian begins with a small letter; regions («о-в Буве») and fields («AM/PM») follow no such rule ${JSON.stringify(l10)}`);
+    const l11 = await limit(`let seed = 11; const rnd = (n) => { seed = (seed * 1103515245 + 12345) % 2147483648; return Math.floor(seed / 65536) % n; };
+const units = ["years", "months", "weeks", "days", "hours", "minutes", "seconds", "milliseconds", "microseconds", "nanoseconds"];
+let total = 0, wrong = 0, carried = 0;
+for (let k = 0; k < 4000; k++) {
+  const d = {}; for (const u of units) if (rnd(2)) d[u] = rnd(4000);
+  if (!Object.keys(d).length) continue;
+  const o = { style: ["long", "short", "narrow", "digital"][rnd(4)] };
+  if (rnd(3) === 0) o[["milliseconds", "microseconds", "nanoseconds"][rnd(3)]] = "numeric";
+  let f; try { f = new Intl.DurationFormat("ru", o); } catch (e) { continue; }
+  const r = f.resolvedOptions(), got = {};
+  for (const p of f.formatToParts(d)) if (p.type === "integer") got[p.unit] = (got[p.unit] ?? "") + p.value;
+  const first = units.findIndex((u, i) => i >= 7 && r[u] === "numeric");
+  units.forEach((u, i) => {
+    if (first !== -1 && i >= first) return;
+    let want = BigInt(d[u] ?? 0);
+    if (first !== -1 && i === first - 1) { let ns = 0n; for (let j = first; j < 10; j++) ns += BigInt(d[units[j]] ?? 0) * 10n ** BigInt(3 * (9 - j)); const extra = ns / 10n ** BigInt(3 * (10 - first)); if (extra > 0n) carried++; want += extra; }
+    const g = got[u.slice(0, -1)]; total++;
+    if (g === undefined ? want !== 0n : BigInt(g) !== want) wrong++;
+  });
+}
+console.log(total > 20000, carried > 300, wrong, new Intl.DurationFormat("ru", { style: "digital" }).format({ seconds: 59, milliseconds: 1500 }), new Intl.DurationFormat("ru", { style: "long" }).format({ milliseconds: 1500 }));`);
+    check(l11 === 'true true 0 0:00:60,5 1 500 миллисекунд'.replace('1 500', '1' + String.fromCharCode(160) + '500') && js.find((x) => x.cheat).code.includes('единиц не пересчитывает, кроме числовых долей'),
+      `limits, lecture 7, 9, cheatsheet, student: no unit is recalculated but the numeric fractions, which join the nearest larger unit (4000 durations) ${JSON.stringify(l11)}`);
+    const l12 = await limit(`const g = (o, d) => new Intl.DurationFormat("ru", o).formatToParts(d).filter((p) => p.type === "group").map((p) => p.unit).join();
+console.log(JSON.stringify([g({ style: "digital" }, { hours: 1234567, minutes: 1234567, seconds: 1234567 }), g({ minutes: "numeric" }, { minutes: 1234567, seconds: 1234567 }), g({ seconds: "numeric" }, { seconds: 1234567 }), g({ style: "digital" }, { days: 1234567 }), g({ style: "long" }, { hours: 1234567 })]));`);
+    check(l12 === '["","","","day,day","hour,hour"]', `limits, lecture 9: numeric units have no groups of digits, days of digital and units in words have them ${JSON.stringify(l12)}`);
+    const l13 = await limit('console.log(["en", "en-CA", "ru", "tr"].map((l) => new Intl.DurationFormat(l, { style: "narrow" }).format({ months: 2, minutes: 5 })).join(" | ").replace(/\\s/g, " "));');
+    check(l13 === '2m 5m | 2m 5min | 2 м. 5 мин | 2a 5d', `limits, lecture 11: one letter for months and minutes is of "en" — en-CA, ru and tr have two ${JSON.stringify(l13)}`);
     const l9 = await limit('console.log([..."ё".normalize("NFD")].length, [..."ё".normalize("NFC")].length, "ё".normalize("NFD").length);');
     check(l9 === '2 1 2', `limits, lecture 13: «ё» of two code points is the NFD one ${JSON.stringify(l9)}`);
   }
@@ -790,7 +827,7 @@ console.log(all.filter((l) => !hasWords(l)).join(), all.length > 50);`;
     const nlost = places.filter(([inNotes, where, quote]) => !ns.includes(tight(inNotes)) || !tight(where ?? '').includes(tight(quote))).map(([, , quote]) => quote.slice(0, 40));
     check(nquotes.length === 7 && nmissing.length === 0 && nlost.length === 0,
       `student: ${nquotes.length} English quotes of the notes in ECMA-402, MDN, the output of Chrome or the code (not found: ${nmissing.join(' | ') || 'none'}); one of ECMA-402 (19.8.1) and two of MDN (of, format) in their places (lost: ${nlost.join(' | ') || 'none'})`);
-    const told = ['Выжимка лекции: DisplayNames — имя по коду, DurationFormat — «1 час 30 минут», Segmenter — графемы, слова, предложения.', 'Intl.DisplayNames называет язык, страну или валюту по коду.', 'Intl.DurationFormat пишет длительность словами или цифрами, но единиц не пересчитывает.', 'Intl.Segmenter делит текст на графемы, слова и предложения.',
+    const told = ['Выжимка лекции: DisplayNames — имя по коду, DurationFormat — «1 час 30 минут», Segmenter — графемы, слова, предложения.', 'Intl.DisplayNames называет язык, страну или валюту по коду.', 'Intl.DurationFormat пишет длительность словами или цифрами, но единиц не пересчитывает, кроме числовых долей.', 'Intl.Segmenter делит текст на графемы, слова и предложения.',
       'По тексту регистр приводят у всех кодов, кроме поля даты, а Chrome 158 приводит только язык и валюту: of("tm") вернёт tm. Код страны передавайте прописными.', 'Имена — из данных языка; туркменских в Chrome нет, таблицу держим сами.',
       'MDN о minutesDisplay числовых часов не упоминает, а в Chrome и в тексте показ там always.', 'Строку "PT1H30M" Chrome принимает, как в предложении Temporal, по тексту 2026 года это RangeError — передавайте объект.',
       'Chrome делит «node.js» на два слова, Node 22 — нет, поэтому число слов на странице и на сервере может разойтись.', 'Длину текста для человека считайте графемами: slice режет суррогатные пары, кодовые точки теряют оттенок кожи. Из трёх классов дня tk знает только Segmenter.'];
@@ -1009,7 +1046,7 @@ console.log(all.filter((l) => !hasWords(l)).join(), all.length > 50);`;
     'section 2, CLDR (12.2.3)': ['Объект создают под язык и вид кода, а of(код) возвращает имя.', 'Имена — из данных CLDR, их советует примечание к 12.2.3.'],
     'section 4, steps of 12.3.3': ['код проверяют по грамматике вида и приводят к одному написанию; шаг 6 — поиск имени; шаги 7–8 — fallback: вернуть код или undefined.'],
     'section 6, box': ['Код с регионом называют двумя способами: dialect — своим именем, standard — по шаблону «язык (страна)».'],
-    'section 7, box': ['Принимает Temporal.Duration или объект с полями', 'Единиц DurationFormat не пересчитывает: 90 минут остаются минутами'],
+    'section 7, box': ['Принимает Temporal.Duration или объект с полями', 'Единиц DurationFormat не пересчитывает (кроме числовых долей, раздел 9): 90 минут остаются минутами'],
     'section 8, 13.5.6 and 13.5.6.2': ['и для каждой зовёт GetDurationUnitOptions (13.5.6): стиль и показ (hours и hoursDisplay).', 'Слово после числа запрещает ValidateDurationUnitStyle (13.5.6.2, шаг 3)'],
     'section 9, 13.5.15': ['PartitionDurationFormatPattern (13.5.15) идёт по единицам до первой числовой (шаг 4.g); остальное печатает FormatNumericUnits (13.5.12).'],
     'section 11, experiment 17': ['formatToParts (13.3.4) отдаёт ту же строку по частям;'],

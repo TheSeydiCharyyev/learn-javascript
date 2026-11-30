@@ -27,6 +27,13 @@
 // 3 — the reference lessonTime(minutes, lang) in three languages, "" for zero and «0 минут»; 4 — the reference
 // textInfo(text, lang); their English quotes (one of ECMA-402, two of MDN in their places), what they retell, the steps of
 // their tables and the footer.
+// The tasks: the 3 blocks to predict print what EXPECT says; every line of the 6 examples holds with the reference
+// solutions (SOLUTIONS, an awaited check) and every wrong solution of WRONG fails at least one line of its example; the
+// experiments of the criteria — the language of the browser behind "ky", the Turkish i, rounding without trunc, a zero that
+// is always shown, code units against graphemes, what containing returns, the grammar of canonicalCode against Chrome (3000
+// codes), the languages of Chrome without words (the same seven in a Russian, an English and a Turkish browser) and what
+// is left of their names; the Turkmen words by CLDR (Node); their 2 quotes of ECMA-402 in their places, the sections they
+// ask for, the link 12.5.1 and the footer.
 // MDN is read from tools/.cache/mdn-day-29 — the 19 pages of the day at one commit of mdn/content (29.11.2026, the hash
 // is in its file COMMIT). To get the pages again:
 // https://raw.githubusercontent.com/mdn/content/<COMMIT>/files/en-us/web/javascript/<path>/index.md
@@ -44,6 +51,134 @@ const SPEC = path.join(ROOT, 'tools/.cache/ecma402-2026.html');
 const TEMPORAL = path.join(ROOT, 'tools/.cache/proposal-temporal-2026-11-30.html');
 const ORIGIN = 'http://127.0.0.1:5594';
 const quiet = process.argv.includes('--quiet');
+// a block of the tasks without an example: its output by "tasks #index" (js blocks of the page); the tasks ask to predict
+// these (Chrome, Russian context)
+const EXPECT = {
+  'tasks #0': ['Узбекистан | uz | undefined | RangeError', 'узбекский | узбекский (кириллица) | доллар США | RangeError | RangeError'],
+  'tasks #1': ['61 минута | 2 часа | 2 часа 0 минут | ""', '0:00:61 | 5:00 | 0:00:09,99 | -2 часа 1 минута'],
+  'tasks #2': ['4 2 5 2 2', 'kitap , 7 undefined false'],
+};
+// reference solutions of the tasks: every "expression;   // value" line of an example must give the comment; the check is
+// awaited, so a line may await too
+const SOLUTIONS = {
+  languageMenu: `function languageMenu(codes) {
+  const OWN = { tk: "türkmen dili" };
+  return codes.map((code) => {
+    const dn = new Intl.DisplayNames(code, { type: "language", fallback: "none" });
+    const name = OWN[code] ?? (dn.resolvedOptions().locale === code ? dn.of(code) : undefined);
+    return name ? name[0].toLocaleUpperCase(code) + name.slice(1) : code;
+  });
+}`,
+  studyTime: `function studyTime(seconds, lang) {
+  const d = Temporal.Duration.from({ seconds }).round({ largestUnit: "days", smallestUnit: "minutes", roundingMode: "trunc" });
+  if (lang === "tk") {
+    const parts = [[d.days, "gün"], [d.hours, "sagat"], [d.minutes, "minut"]].filter(([n]) => n).map((p) => p.join(" "));
+    return parts.join(", ") || "0 minut";
+  }
+  return new Intl.DurationFormat(lang, { style: "long", minutesDisplay: d.blank ? "always" : "auto" }).format(d);
+}`,
+  clipText: `function clipText(text, max, lang) {
+  const letters = (t) => [...new Intl.Segmenter(lang).segment(t)].length;
+  if (letters(text) <= max) return text;
+  let out = "", tail = "";
+  for (const { segment, isWordLike } of new Intl.Segmenter(lang, { granularity: "word" }).segment(text)) {
+    if (letters(out + tail + segment) > max - 1) break;
+    if (isWordLike) { out += tail + segment; tail = ""; } else tail += segment;
+  }
+  return out + "…";
+}`,
+  wordAt: `function wordAt(text, index, lang) {
+  const x = new Intl.Segmenter(lang, { granularity: "word" }).segment(text).containing(index);
+  if (!x?.isWordLike) return text;
+  return text.slice(0, x.index) + "[" + x.segment + "]" + text.slice(x.index + x.segment.length);
+}`,
+  canonicalCode: `function canonicalCode(type, code) {
+  const bad = () => { throw new RangeError("bad code of " + type); };
+  const s = String(code);
+  if (type === "region") return /^([a-z]{2}|[0-9]{3})$/i.test(s) ? s.toUpperCase() : bad();
+  if (type === "script") return /^[a-z]{4}$/i.test(s) ? s[0].toUpperCase() + s.slice(1).toLowerCase() : bad();
+  if (type === "calendar") return /^[a-z0-9]{3,8}(-[a-z0-9]{3,8})*$/i.test(s) ? s.toLowerCase() : bad();
+  return /^[a-z]{3}$/i.test(s) ? s.toUpperCase() : bad();
+}`,
+  nameOf: `function nameOf(type, code) {
+  return new Intl.DisplayNames("ru", { type }).of(canonicalCode(type, code));
+}`,
+  hasWords: `function hasWords(lang) {
+  const base = (l) => new Intl.Locale(l).language;
+  const own = new Intl.DurationFormat().resolvedOptions().locale;
+  if (base(new Intl.DurationFormat(lang).resolvedOptions().locale) !== base(lang)) return false;
+  if (base(lang) === base(own)) return true;
+  const word = (l, unit) => new Intl.NumberFormat(l, { style: "unit", unit, unitDisplay: "long" }).formatToParts(1).find((p) => p.type === "unit")?.value;
+  return ["year", "month", "day", "hour", "minute", "second"].some((u) => word(lang, u) !== word(own, u));
+}`,
+};
+// wrong solutions: [the function, what is wrong, a piece of the reference solution, what stands there instead]; each must
+// fail at least one line of the example
+const WRONG = [
+  ['languageMenu', 'the name in the language of the page', 'new Intl.DisplayNames(code, {', 'new Intl.DisplayNames("ru", {'],
+  ['languageMenu', 'the locale is not checked', '(dn.resolvedOptions().locale === code ? dn.of(code) : undefined)', 'dn.of(code)'],
+  ['languageMenu', 'no table for tk', '{ tk: "türkmen dili" }', '{}'],
+  ['languageMenu', 'no capital letter', 'name[0].toLocaleUpperCase(code)', 'name[0]'],
+  ['languageMenu', 'supportedLocalesOf of Segmenter instead of the locale', 'dn.resolvedOptions().locale === code', 'Intl.Segmenter.supportedLocalesOf(code).length > 0'],
+  ['studyTime', 'no balancing', 'largestUnit: "days", ', ''],
+  ['studyTime', 'no trunc', ', roundingMode: "trunc"', ''],
+  ['studyTime', 'zero is empty', 'd.blank ? "always" : "auto"', '"auto"'],
+  ['studyTime', 'minutes are always shown', 'd.blank ? "always" : "auto"', '"always"'],
+  ['studyTime', 'hours instead of days', 'largestUnit: "days"', 'largestUnit: "hours"'],
+  ['studyTime', 'seconds are kept', ', smallestUnit: "minutes", roundingMode: "trunc"', ''],
+  ['studyTime', 'no Turkmen zero', ' || "0 minut"', ''],
+  ['studyTime', 'no table for tk', 'if (lang === "tk")', 'if (false)'],
+  ['clipText', 'the length in code units', '[...new Intl.Segmenter(lang).segment(t)].length', 't.length'],
+  ['clipText', 'the length in code points', '[...new Intl.Segmenter(lang).segment(t)].length', '[...t].length'],
+  ['clipText', 'the ellipsis is not counted', '> max - 1', '> max'],
+  ['clipText', 'words are cut', 'if (isWordLike) { out += tail + segment; tail = ""; } else tail += segment;', 'for (const c of tail + segment) out += c; tail = "";'],
+  ['clipText', 'a text of exactly max is cut', '<= max', '< max'],
+  ['clipText', 'stops at the first word', 'tail = ""; } else', 'tail = ""; break; } else'],
+  ['wordAt', 'not a word is marked too', 'if (!x?.isWordLike) return text;', 'if (!x) return text;'],
+  ['wordAt', 'an index outside throws', '!x?.isWordLike', '!x.isWordLike'],
+  ['wordAt', 'graphemes instead of words', 'granularity: "word"', 'granularity: "grapheme"'],
+  ['wordAt', 'the index of the cursor instead of the segment', 'text.slice(0, x.index)', 'text.slice(0, index)'],
+  ['wordAt', 'the tail by the cursor', 'text.slice(x.index + x.segment.length)', 'text.slice(index + x.segment.length)'],
+  ['canonicalCode', 'no case', '? s.toUpperCase() : bad();\n  if (type === "script")', '? s : bad();\n  if (type === "script")'],
+  ['canonicalCode', 'no digits in regions', '([a-z]{2}|[0-9]{3})', '[a-z]{2}'],
+  ['canonicalCode', 'two digits are a region', '[0-9]{3}', '[0-9]{2,3}'],
+  ['canonicalCode', 'three letters are a region', '([a-z]{2}|[0-9]{3})', '[a-z0-9]{2,3}'],
+  ['canonicalCode', 'a script in capitals', 's[0].toUpperCase() + s.slice(1).toLowerCase()', 's.toUpperCase()'],
+  ['canonicalCode', 'a calendar of two letters', '/^[a-z0-9]{3,8}(', '/^[a-z0-9]{2,8}('],
+  ['canonicalCode', 'a calendar part of nine characters', '/^[a-z0-9]{3,8}(', '/^[a-z0-9]{3,}('],
+  ['canonicalCode', 'a calendar with an underscore', '(-[a-z0-9]{3,8})*', '([-_][a-z0-9]{3,8})*'],
+  ['canonicalCode', 'a calendar of one part', '(-[a-z0-9]{3,8})*', ''],
+  ['canonicalCode', 'a calendar in capitals', 's.toLowerCase() : bad()', 's.toUpperCase() : bad()'],
+  ['canonicalCode', 'a currency in small letters', 'return /^[a-z]{3}$/i.test(s) ? s.toUpperCase()', 'return /^[a-z]{3}$/i.test(s) ? s.toLowerCase()'],
+  ['canonicalCode', 'a script without its grammar', '/^[a-z]{4}$/i.test(s) ?', 'true ?'],
+  ['canonicalCode', 'a script of any four characters', '/^[a-z]{4}$/i', '/^.{4}$/i'],
+  ['canonicalCode', 'an empty script is let through', '/^[a-z]{4}$/i', '/^([a-z]{4})?$/i'],
+  ['canonicalCode', 'a currency without its grammar', 'return /^[a-z]{3}$/i.test(s) ?', 'return true ?'],
+  ['canonicalCode', 'a TypeError instead of a RangeError', 'throw new RangeError(', 'throw new TypeError('],
+  ['canonicalCode', 'a region without its grammar', '/^([a-z]{2}|[0-9]{3})$/i.test(s) ?', 'true ?'],
+  ['nameOf', 'the code as it is', 'canonicalCode(type, code)', 'code'],
+  ['hasWords', 'only supportedLocalesOf', 'const base =', 'return Intl.DurationFormat.supportedLocalesOf(lang).length > 0; const base ='],
+  ['hasWords', 'only the resolved locale', 'const word =', 'return true; const word ='],
+  ['hasWords', 'the own name of the language', 'const base =', 'return new Intl.DisplayNames(lang, { type: "language", fallback: "none" }).of(lang) !== undefined; const base ='],
+  ['hasWords', 'the language of the browser is compared with itself', 'if (base(lang) === base(own)) return true;', ''],
+  ['hasWords', 'a substituted language has words', '!== base(lang)) return false;', '!== base(lang)) return true;'],
+  ['hasWords', 'every word must differ', '.some((u)', '.every((u)'],
+];
+const checkable = (code, wrong) => {
+  const sol = { ...SOLUTIONS, ...wrong };
+  const names = Object.keys(sol).filter((n) => code.includes(`${n}(`) || (n === 'canonicalCode' && code.includes('nameOf(')));
+  const lines = code.split('\n').map((line) => {
+    const m = line.match(/^(\s*)(?!const |let )(\S.*?);\s*\/\/\s*(.+?)(?:\s+—.*)?$/);
+    return m ? `${m[1]}await __check(${JSON.stringify(m[2])}, async () => (${m[2]}), ${JSON.stringify(m[3])});` : line;
+  });
+  return `async function __check(text, fn, want) {
+  let got; try { got = JSON.stringify(await fn()); } catch (e) { got = "THROW " + e.name; }
+  const exp = JSON.stringify((0, eval)("(" + want + ")"));
+  console.log((got === exp ? "EX-OK " : "EX-BAD ") + text + " = " + got + (got === exp ? "" : ", comment: " + want));
+}
+${names.map((n) => sol[n]).join('\n')}
+${lines.join('\n')}`;
+};
 
 const LF = String.fromCharCode(10);
 const q = (s) => (s.includes("'") ? JSON.stringify(s) : `'${s}'`);
@@ -142,6 +277,9 @@ const stepPaths = (html, needle) => {
   await src.goto(builtSite.urlOfFile(path.join(DAY, 'student.html')));
   const notesBlocks = await src.evaluate(() => [...document.querySelectorAll('pre.code')].map((pre) => ({ js: pre.matches('.js'), file: pre.dataset.file || null, code: pre.textContent })));
   const notesText = await src.evaluate(() => document.querySelector('.container').innerText);
+  await src.goto(builtSite.urlOfFile(path.join(DAY, 'tasks.html')));
+  const taskBlocks = await src.evaluate(() => [...document.querySelectorAll('pre.code.js')].map((pre) => ({ code: pre.textContent, file: pre.dataset.file || null, example: !!pre.closest('.example'), box: !!(pre.nextElementSibling && pre.nextElementSibling.matches('.result-box')) })));
+  const tasksText = await src.evaluate(() => document.querySelector('.container').innerText);
   await ctx0.close();
   // the whole page as text without tags: the answers of the self-check are hidden and have no innerText
   const lectureFlat = flat(builtSite.htmlOfFile(path.join(DAY, 'lecture.html'))).replace(/ :/g, ':');
@@ -406,6 +544,80 @@ console.log(["Salam, dünýä!", emoji + " suw", "dünýä".normalize("NFD"), ""
     homework.push(...hw1, ...hw2, ...hw3, ...hw4);
   }
 
+  // the tasks: the blocks to predict print what EXPECT says; every line of an example holds with the reference solution,
+  // every wrong solution fails at least one line
+  const taskOutputs = [];
+  {
+    check(taskBlocks.length === 9 && taskBlocks.filter((x) => x.example).length === 6 && taskBlocks.every((x) => !x.file && !x.box)
+      && tasksText.includes('Код пишем в папке дня 22: блок — это main.js.'),
+    `tasks: 9 js blocks — 6 examples, 3 to predict; no files, no result-box; the folder of day 22 (${taskBlocks.length})`);
+    for (const [i, blk] of taskBlocks.entries()) {
+      const code = blk.example ? checkable(blk.code) : blk.code;
+      const want = blk.example ? null : EXPECT[`tasks #${i}`];
+      const out = await runFolder(b, page(code), { lines: want ? want.length : (code.match(/await __check\(/g) || []).length });
+      if (!quiet) { console.log(`\n--- tasks #${i}${blk.example ? ' (example)' : ''}: ${blk.code.split(LF)[0].slice(0, 70)}`); for (const l of out) console.log(`    > ${l}`); }
+      if (blk.example) {
+        for (const l of out.filter((x) => x.startsWith('EX-'))) check(l.startsWith('EX-OK'), `tasks #${i} example: ${l.slice(l.indexOf(' ') + 1)}`);
+        check(out.length > 0 && out.every((l) => l.startsWith('EX-')) && out.length === (code.match(/await __check\(/g) || []).length, `tasks #${i} example runs with the reference solution: ${out.length} lines`);
+      } else { check(!!want && same(out, want), `tasks #${i} ${blk.code.split(LF)[0].slice(0, 60)}: ${JSON.stringify(out)}`); taskOutputs.push(...out); }
+    }
+    const counts = taskBlocks.filter((x) => x.example).map((x) => (checkable(x.code).match(/await __check\(/g) || []).length);
+    check(same(counts, [5, 7, 8, 8, 9, 5]), `tasks: the examples have 5, 7, 8, 8, 9 and 5 lines ${JSON.stringify(counts)}`);
+    for (const [name, what, from, to] of WRONG) {
+      const blk = taskBlocks.find((x) => x.example && x.code.includes(`${name}(`));
+      const ok = !!blk && SOLUTIONS[name].split(from).length === 2;
+      const out = ok ? await runFolder(b, page(checkable(blk.code, { [name]: SOLUTIONS[name].replace(from, () => to) })), { lines: (checkable(blk.code).match(/await __check\(/g) || []).length, ms: 3000 }) : [];
+      const failed = out.filter((l) => l.startsWith('EX-BAD') || l.startsWith('Uncaught')).length;
+      check(ok && failed > 0, `tasks, wrong solution of ${name} — ${what}: the example rejects it (${ok ? `${failed} lines` : 'the piece is not in the reference solution'})`);
+    }
+  }
+
+  // the tasks: the experiments of the criteria
+  {
+    const one = async (code, o) => (await runFolder(b, page(code), { lines: 1, ...o })).join(LF);
+    const t1 = await one('const dn = (type) => new Intl.DisplayNames("ru", { type });\nconsole.log(dn("language").of("UZ") === dn("language").of("uz"), dn("region").of("uz") === "uz", dn("currency").of("usd") === dn("currency").of("USD"), dn("dateTimeField").of("day"));');
+    check(t1 === 'true true true день', `task 1: Chrome changes the case of a language and a currency, not of a region; "day" is a field, "Day" is not ${JSON.stringify(t1)}`);
+    const t2 = await one('const o = new Intl.DurationFormat("ru", { style: "long", minutes: "long" }).resolvedOptions();\nconsole.log(o.minutesDisplay, o.hoursDisplay, new Intl.DurationFormat("ru", { style: "digital", fractionalDigits: 2 }).format({ seconds: 9, milliseconds: 999 }), new Intl.DurationFormat("ru", { style: "long" }).formatToParts({ hours: -2, minutes: -1 }).filter((p) => p.type === "minusSign").length);');
+    check(t2 === 'always auto 0:00:09,99 1', `task 2: a named unit is always shown (13.5.6, step 2), the others are auto; the fraction is cut off; one minus ${JSON.stringify(t2)}`);
+    const t3 = await one('console.log([...new Intl.Segmenter("tk", { granularity: "word" }).segment("çörek, suw")].map((x) => x.index + x.segment).join("_"), [...new Intl.Segmenter().segment(String.fromCodePoint(0x1F1F9, 0x1F1F2, 0x1F1F9))].map((x) => [...x.segment].length).join(), "kitap, suw".length);');
+    check(t3 === '0çörek_5,_6 _7suw 2,1 10', `task 3: the four segments of «çörek, suw»; three letters of flags are a pair and one left; 10 is the length of «kitap, suw» ${JSON.stringify(t3)}`);
+    const t4 = await one('console.log(new Intl.DisplayNames("ky", { type: "language" }).of("ky"), new Intl.DisplayNames("ky", { type: "language" }).resolvedOptions().locale, "i".toLocaleUpperCase("tr") === String.fromCharCode(0x130), "i".toUpperCase());');
+    check(t4 === 'киргизский ru-RU true I', `task 4: "ky" answers in the language of the browser; the Turkish capital of i is another letter ${JSON.stringify(t4)}`);
+    const t5 = await one('const r = (o) => Temporal.Duration.from({ seconds: 59 }).round({ largestUnit: "days", smallestUnit: "minutes", ...o }).toString();\nconsole.log(r(), r({ roundingMode: "trunc" }), new Intl.DurationFormat("ru", { style: "long", minutesDisplay: "always" }).format({ hours: 2 }), JSON.stringify(new Intl.DurationFormat("ru", { style: "long" }).format({ minutes: 0 })), Temporal.Duration.from({ minutes: 0 }).blank);');
+    check(t5 === 'PT1M PT0S 2 часа 0 минут "" true', `task 5: round makes a minute of 59 seconds, with trunc nothing; minutesDisplay "always" writes «2 часа 0 минут», "auto" nothing for zero ${JSON.stringify(t5)}`);
+    const unit = (v, u) => new Intl.NumberFormat('tk', { style: 'unit', unit: u, unitDisplay: 'long' }).format(v);
+    const tk5 = [new Intl.ListFormat('tk', { type: 'unit', style: 'long' }).format([unit(1, 'day'), unit(1, 'hour')]), unit(0, 'minute'), new Intl.DisplayNames('tk', { type: 'language' }).of('tk')];
+    check(same(tk5, ['1 gün, 1 sagat', '0 minut', 'türkmen dili']) && tk5.every((s) => taskBlocks.some((x) => x.code.includes(s.replace('türkmen', 'ürkmen'))) ), `tasks 4, 5: the Turkmen words are those of CLDR (Node ${process.versions.node}) ${JSON.stringify(tk5)}`);
+    const t6 = await one('const t = "Привет " + String.fromCodePoint(0x1F44D, 0x1F3FD) + "!";\nconsole.log(t.length, [...t].length, [...new Intl.Segmenter("ru").segment(t)].length, "kitap, mugallym, çörek, suw".length);');
+    check(t6 === '12 10 9 27', `task 6: «Привет 👍🏽!» — 12 code units, 10 code points, 9 graphemes; the Turkmen text has 27 ${JSON.stringify(t6)}`);
+    const t7 = await one('const s = new Intl.Segmenter("tk", { granularity: "word" }).segment("Salam, dünýä!");\nconsole.log(JSON.stringify([s.containing(5).segment, s.containing(5).isWordLike]), s.containing(13), s.containing(-1), new Intl.Segmenter("tk", { granularity: "word" }).segment(String.fromCodePoint(0x1F44D, 0x1F3FD) + " suw").containing(5).index);');
+    check(t7 === '[",",false] undefined undefined 5', `task 7: containing(5) is the comma, 13 and -1 are outside; «suw» begins at the code unit 5 ${JSON.stringify(t7)}`);
+    const t8 = await one(`${SOLUTIONS.canonicalCode}
+const abc = "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-_ ";
+let seed = 29; const rnd = (n) => { seed = (seed * 1103515245 + 12345) % 2147483648; return Math.floor(seed / 65536) % n; };
+const word = () => Array.from({ length: rnd(10) }, () => abc[rnd(rnd(3) ? 62 : 65)]).join("");
+let same = 0, thrown = 0, codes = 0; const off = new Set();
+for (const type of ["region", "script", "currency", "calendar"]) {
+  const dn = new Intl.DisplayNames("ru", { type, fallback: "none" });
+  for (let i = 0; i < 750; i++) {
+    const code = word(); codes++;
+    let mine, chrome; try { mine = canonicalCode(type, code); } catch (e) { mine = null; } try { dn.of(code); chrome = true; } catch (e) { chrome = false; }
+    if ((mine !== null) !== chrome) off.add(type + ":" + code); else if (mine === null) thrown++; else same++;
+  }
+}
+const cur = ["tmt", "Usd", "eUR"].every((c) => new Intl.DisplayNames("ru", { type: "currency" }).of(c) === new Intl.DisplayNames("ru", { type: "currency" }).of(canonicalCode("currency", c)));
+console.log(codes, JSON.stringify([...off]), thrown > 500, same > 100, cur, JSON.stringify(["region", "script", "currency", "calendar"].map((type) => { try { return new Intl.DisplayNames("ru", { type }).of(""); } catch (e) { return e.name; } })));`);
+    check(t8 === '3000 ["script:"] true true true ["RangeError","","RangeError","RangeError"]', `task 8: of 3000 codes of four types canonicalCode and Chrome differ on one — the empty script, which Chrome takes against step 3.a; for currencies it changes nothing ${JSON.stringify(t8)}`);
+    const t9code = `${SOLUTIONS.hasWords}
+const all = []; for (const a of "abcdefghijklmnopqrstuvwxyz") for (const b of "abcdefghijklmnopqrstuvwxyz") if (Intl.DurationFormat.supportedLocalesOf(a + b).length) all.push(a + b);
+console.log(all.filter((l) => !hasWords(l)).join(), all.length > 50);`;
+    const t9 = [await one(t9code), await one(t9code, { locale: 'en-US' }), await one(t9code, { locale: 'tr-TR' })];
+    check(same(t9, Array(3).fill('ak,az,bs,kk,pa,sd,uz true')), `task 9: the same seven languages of Chrome have no words in a Russian, an English and a Turkish browser ${JSON.stringify(t9)}`);
+    const t9own = await one('const codes = "aa ab af ak am ar as az be bg bn bs ca cs da de el en es et eu fa fi fr gl gu he hi hr hu hy id is it ja ka kk km kn ko ky lo lt lv mk ml mn mr ms my nb ne nl or pa pl pt ro ru sd si sk sl sq sr sv sw ta te th tk tr uk ur uz vi zh zu".split(" ");\nconsole.log(["uz", "kk", "az"].map((l) => { const dn = new Intl.DisplayNames(l, { type: "language", fallback: "none" }); return l + ":" + codes.filter((c) => dn.of(c) !== undefined).join(); }).join(" "), new Intl.DisplayNames("uz", { type: "language" }).of("uz"));');
+    check(t9own === 'uz:uz kk:kk az:az o‘zbek', `task 9: of the names of languages uz, kk and az keep only their own ${JSON.stringify(t9own)}`);
+    taskOutputs.push(t4, t9own, ...tk5);
+  }
+
   // the schemes: their words and numbers
   {
     const svg = (name) => fs.readFileSync(path.join(DAY, name), 'utf8');
@@ -524,6 +736,56 @@ console.log(["Salam, dünýä!", emoji + " suw", "dünýä".normalize("NFD"), ""
     'student: the footer names the MDN pages and ECMA-402 2026; MDN is linked once; section numbers without links');
   }
 
+  // the tasks: their quotes in their places and clauses, the sections they ask for, the link, the footer
+  {
+    const corpus = tight([...daySpec.map((c) => f(c[0])), ...Object.values(M), ...outputs, ...taskOutputs, ...js.map((x) => x.code), ...taskBlocks.map((x) => x.code)].join(' '));
+    const tq = [...tasksText.matchAll(/«([A-Za-z][^»]*)»/g)].map((m) => tight(m[1])).filter((x) => !/[а-яё]/i.test(x) && x.length > 3);
+    const tmissing = tq.filter((x) => !corpus.includes(x));
+    const tt = tight(tasksText);
+    const tplace = [
+      ['операция «verifies that code represents a well-formed code according to type and returns the case-regularized form of code»', 'sec-canonicalcodefordisplaynames', 'It verifies that code represents a well-formed code according to type and returns the case-regularized form of code'],
+      ['CLDR примечание к 12.2.3 только советует: «It is recommended that implementations use the locale data provided by the Common Locale Data Repository»', 'sec-Intl.DisplayNames-internal-slots', 'Note It is recommended that implementations use the locale data provided by the Common Locale Data Repository'],
+    ];
+    const tlost = tplace.filter(([inTasks, id, quote]) => !tt.includes(tight(inTasks)) || !tight(f(id)).includes(tight(quote))).map(([, id, quote]) => `${num(id)} «${quote.slice(0, 30)}»`);
+    check(tq.length === 6 && tmissing.length === 0 && tlost.length === 0,
+      `tasks: ${tq.length} quotes in Latin letters — 12.5.1 and the note of 12.2.3 in their places and clauses (not found: ${tmissing.join(' | ') || 'none'}; lost: ${tlost.join(' | ') || 'none'})`);
+    const flatTasks = tasksText.replace(/\s+/g, ' ');
+    const asks = ['для каждого кода назван шаг 12.5.1, на котором его проверяют, и сказано, приводит ли Chrome регистр', 'объяснено, почему "UZ" у языка — имя, а "uz" у страны — сам код', 'для «2 часа 0 минут» назван шаг 13.5.6, из-за которого ноль показан',
+      'объяснено, почему «9,99», а не «10,00» (13.5.11), и почему минус один (13.5.15)', 'перечислены все сегменты строки «çörek, suw» с их index', 'у «🇹🇲🇹» две графемы и почему containing(10) — undefined (19.5.2.1, шаг 7)',
+      'проверен resolvedOptions().locale', 'заглавная буква — через toLocaleUpperCase(code), а не toUpperCase(): у турецкого «i» другая заглавная', 'у round нужен roundingMode: "trunc": без него 59 секунд станут минутой',
+      'minutesDisplay: "always" нельзя ставить всегда, и для нуля назван шаг 13.5.15', 'в «Привет 👍🏽!» девять графем при length 12', 'у какой granularity он есть (19.7.1, шаг 10)', 'для индексов 5, 13 и -1 сказано, что вернул containing (19.5.2.1, шаги 7–10)',
+      '«suw» в последней строке начинается с индекса 5: индекс — в 16-битных частях', 'у каждой ветки подписан шаг 12.5.1: 2.a–2.b, 3.a–3.e, 4.a–4.c, 7–8', 'для каких видов кода функция в Chrome 158 ничего не меняет',
+      'найден код, который Chrome принимает вопреки шагу 3.a: new Intl.DisplayNames("ru", { type: "script" }).of("") возвращает пустую строку, а canonicalCode("script", "") обязана бросить RangeError',
+      'почему мало supportedLocalesOf, resolvedOptions().locale и собственного имени: new Intl.DisplayNames("uz", { type: "language" }).of("uz") — «o‘zbek», это имя в Chrome осталось, а имён других языков у uz нет', 'данные — дело реализации',
+      'часть unit из formatToParts(1) у NumberFormat — для года, месяца, дня, часа, минуты и секунды', 'Знаки и пробелы после последнего слова не нужны.',
+      'для каждого кода — имя языка на этом же языке с заглавной буквы. Для tk — своя таблица («türkmen dili»), для языка, которого у Chrome нет, — сам код.',
+      'чем ответил бы new Intl.DisplayNames("ky", { type: "language" }).of("ky") и почему это не имя на киргизском: проверен resolvedOptions().locale',
+      'дни, часы и минуты словами, лишние секунды отброшены, ноль — «0 минут». Единицы пересчитывает round из Temporal, для tk — своя таблица: «gün», «sagat», «minut».',
+      'если графем не больше max — текст целиком; иначе столько целых слов, чтобы вместе с «…» вышло не больше max графем.', 'слова выбирает isWordLike; сказано, у какой granularity он есть',
+      'слово, в которое попал индекс, взято в квадратные скобки; если там не слово или индекс вне строки — текст без изменений. Берите containing.',
+      'По 12.5.1 напишите canonicalCode(type, code) для region, script, currency и calendar', 'Затем nameOf(type, code) — русское имя при любом регистре.', 'и что изменится, когда Chrome исполнит текст',
+      'есть ли у Chrome слова этого языка для единиц времени. Сравнивайте слова с языком браузера:', 'Язык, который подменён целиком, и язык, у которого все шесть слов чужие, — false; сам язык браузера — true.',
+      'почему тексту это не противоречит:', 'назван недостаток способа: два близких языка могли бы совпасть во всех шести словах.', 'Каждое «почему» — с номером раздела и шага ECMA-402 (12, 13, 19).'];
+    check(asks.every((s) => flatTasks.includes(s)), `tasks: ${asks.length} criteria and conditions stand as checked: missing ${asks.filter((s) => !flatTasks.includes(s)).join(' | ') || 'none'}`);
+    const minutes = [...fs.readFileSync(path.join(DAY, 'tasks.mdx'), 'utf8').matchAll(/<Task title="\d\. [^"]+" level="(easy|medium|hard)" time="(\d+)">/g)].map((m) => [m[1], Number(m[2])]);
+    const sum = (level) => minutes.filter(([l]) => l === level).reduce((a, [, x]) => a + x, 0);
+    check(minutes.length === 9 && sum('easy') === 20 && sum('medium') === 50 && sum('hard') === 20 && flatTasks.includes('Уроки 2 и 3, 90 минут. Разминка — 20 минут, основные — 50 минут, со звёздочкой — 20 минут.'),
+      `tasks: nine tasks, their minutes make 20 + 50 + 20 = 90 (${sum('easy')} + ${sum('medium')} + ${sum('hard')})`);
+    check((flatTasks.match(/все строки примера дают то, что в комментариях/g) || []).length === 6 && (flatTasks.match(/предсказаны обе строки/g) || []).length === 3, 'tasks: the six examples and the three blocks to predict are criteria of their tasks');
+    const tsteps = [['sec-canonicalcodefordisplaynames', 'cannot be matched by the unicode_script_subtag', '3.a'], ['sec-canonicalcodefordisplaynames', 'cannot be matched by the type Unicode locale nonterminal', '4.a'],
+      ['sec-canonicalcodefordisplaynames', 'uses any of the backwards compatibility syntax', '4.b'], ['sec-%intlsegmentsprototype%.containing', 'Return CreateSegmentDataObject', '10']];
+    const twrong = tsteps.filter(([id, needle, k]) => at(id, needle).join() !== k).map(([id, needle, k]) => `${num(id)} «${needle.slice(0, 30)}» ${JSON.stringify(at(id, needle))}≠${k}`);
+    check(twrong.length === 0 && hasNows(f('sec-Intl.DisplayNames-internal-slots'), ['[[AvailableLocales]] internal slot is implementation-defined']), `tasks: the steps only they name (12.5.1: 3.a, 4.a, 4.b; 19.5.2.1: 10), the data are implementation-defined: ${twrong.join('; ') || 'all right'}`);
+    const tasksHtml = builtSite.htmlOfFile(path.join(DAY, 'tasks.html'));
+    const tNamed = [...tasksHtml.matchAll(/<a href="https:\/\/tc39\.es\/ecma402\/2026\/#([\w.%-]+)">([0-9][0-9.]*)[ <]/g)].map((m) => [decodeURIComponent(m[1]), m[2]]);
+    check(same(tNamed, [['sec-canonicalcodefordisplaynames', '12.5.1']]) && num('sec-canonicalcodefordisplaynames') === '12.5.1' && !/tc39\.es\/ecma262\//.test(tasksHtml),
+      `tasks: the one anchor of ECMA-402 leads to 12.5.1 ${JSON.stringify(tNamed)}; no links to ECMA-262`);
+    const tFooter = tasksHtml.slice(tasksHtml.indexOf('<div class="sources">'));
+    check(['Intl.DisplayNames, Intl.DurationFormat, Intl.Segmenter и их методы', 'спецификация <a href="https://tc39.es/ecma402/2026/">ECMA-402 2026</a>', 'Mozilla Contributors'].every((s) => tFooter.includes(s))
+      && (tasksHtml.match(/developer\.mozilla\.org/g) || []).length === 1,
+    'tasks: the footer names the MDN pages and ECMA-402 2026; MDN is linked once');
+  }
+
   // the MDN texts the lecture retells (MDN of 29.11.2026)
   {
     const of = md[`${G}DisplayNames/of`];
@@ -542,7 +804,7 @@ console.log(["Salam, dünýä!", emoji + " suw", "dünýä".normalize("NFD"), ""
       && M[`${G}Segmenter/segment/Segments/containing`].includes('If the value is omitted, it defaults to 0'),
     'MDN: 编 and 程 are two segments, the Japanese text as in section 15, containing() without an index is containing(0)');
     const stale = ['MDN ошибается', 'страница не знает', 'на MDN ошибка', 'русскими словами'];
-    const back = stale.filter((s) => lectureText.includes(s) || lectureFlat.includes(s) || notesText.includes(s));
+    const back = stale.filter((s) => lectureText.includes(s) || lectureFlat.includes(s) || notesText.includes(s) || tasksText.includes(s));
     check(/^[0-9a-f]{40} 2026-11-29T/.test(mdnCommit) && back.length === 0, `MDN is the pinned copy of 29.11.2026; no phrase the lecture must not have: ${back.join(' | ') || 'none'}`);
   }
 

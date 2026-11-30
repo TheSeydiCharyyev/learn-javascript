@@ -8,7 +8,7 @@
 //   node tools/runs/advanced/day-27.cjs --quiet    only the checks
 // The source of the day is ECMA-402 2026: tools/.cache/ecma402-2026.html; links go to https://tc39.es/ecma402/2026/#….
 // Checks: a result-box after a block equals its output; the cheatsheet runs without output; the experiments behind the
-// text — getWeekInfo gives firstDay and weekend only (MDN prints minimalDays; the other values of its examples hold),
+// text — getWeekInfo gives firstDay and weekend only, as the examples of MDN (the field minimalDays is gone),
 // the parts of a Locale are getters on the prototype, ru takes ö, ü, ş, ç for o, u, s, c while tr does not, and neither
 // knows ä, ý, ž; v and w are one letter only in sv-u-co-trad; numeric compares whole runs of digits; a Collator reads
 // usage first; ignorePunctuation is true by default only for Thai; SU becomes the region likely for the language;
@@ -29,15 +29,17 @@
 // minimize, rg-gb as two keys and sd behind the region of the tag; 15.5.7, 15.5.8 and the override in 15.5.9 and
 // 15.5.11; the 3 quotes in their places (table 4, note 1 of 20.1.1, 15.5.13), the sections they ask for, the link 15.5.8
 // and the footer.
+// MDN is read from tools/.cache/mdn-day-27 — the 28 pages of the day at one commit of mdn/content (29.11.2026, the hash is
+// in its file COMMIT), not from the clone of the other runs (18.09.2026), where getWeekInfo still has minimalDays. To get
+// the pages again: https://raw.githubusercontent.com/mdn/content/<COMMIT>/files/en-us/web/javascript/<path>/index.md
 // Playwright comes from NODE_PATH, see the header of tools/check-day.sh.
 const { chromium } = require('playwright');
 const builtSite = require('../../lib/site.cjs'); // the built site (site/out) — stage 4 of the move to Next.js
 const path = require('node:path');
 const fs = require('node:fs');
-const { execFileSync } = require('node:child_process');
 
 const ROOT = path.join(__dirname, '../../..');
-const MDN_GIT = path.join(ROOT, 'tools/.cache/mdn-content.git');
+const MDN_DIR = path.join(ROOT, 'tools/.cache/mdn-day-27');
 const DAY = path.join(ROOT, 'advanced/day-27');
 const DAY22 = path.join(ROOT, 'advanced/day-22');
 const SPEC = path.join(ROOT, 'tools/.cache/ecma402-2026.html');
@@ -274,7 +276,7 @@ console.log([err(() => Intl.Locale("tk")), err(() => new Intl.Locale(5)), err(()
   check(facts[0] === 'true' && lectureText.includes('По таблице 27 полей два'),
     `lecture 9: getWeekInfo gives firstDay and weekend only, as table 27 — no minimalDays (${JSON.stringify(facts[0])})`);
   check(facts[1] === '7/5,6 7/6,7 1/6,7 6/4,5 5/6,7',
-    `lecture 9: the first days and weekends of the MDN examples (he, af, en-GB, ar-AF, dv-MV) hold — only minimalDays is gone ${JSON.stringify(facts[1])}`);
+    `lecture 9: the first days and weekends of the MDN examples (he, af, en-GB, ar-AF, dv-MV) hold ${JSON.stringify(facts[1])}`);
   check(facts[2] === 'true' && lectureText.includes('Своих свойств нет: части — геттеры на прототипе'),
     `lecture 2: the parts of a Locale are getters without setters on the prototype ${JSON.stringify(facts[2])}`);
   check(facts[3] === 'ö/o:01 ü/u:01 ş/s:01 ç/c:01 ä/a:00 ý/y:00 ž/z:00'
@@ -393,7 +395,9 @@ console.log(info("en-u-rg-gb"), "|", info("en-US-u-sd-gbsct"), "|", new Intl.Loc
   const f = (id) => flat(clause(spec, id));
   const num = (id) => (clause(spec, id).match(/<span class="secnum">([^<]+)<\/span>/) || [])[1];
   const at = (id, needle) => stepPaths(clause(spec, id), needle);
-  const mdn = (p) => execFileSync('git', ['-C', MDN_GIT, 'show', `HEAD:files/en-us/web/javascript/${p.toLowerCase()}/index.md`], { encoding: 'utf8' });
+  const mdn = (p) => fs.readFileSync(path.join(MDN_DIR, p.toLowerCase(), 'index.md'), 'utf8');
+  const mdnCommit = fs.readFileSync(path.join(MDN_DIR, 'COMMIT'), 'utf8').trim();
+  console.log(`MDN ${mdnCommit}`);
   const plain = (md) => md.replace(/\n[ \t]*\/\/ /g, ' ').replace(/\{\{\w+\("[^"]*",\s*"([^"]+)"[^)]*\)\}\}/g, '$1').replace(/\{\{\w+\("([^"]+)"\)\}\}/g, '$1').replace(/\[([^\]]+)\]\([^)]+\)/g, '$1')
     .replace(/`/g, '').replace(/\*\*/g, '').replace(/\b_([^_]+)_\b/g, '$1').replace(/\s+/g, ' ');
   const mdRows = fs.readFileSync(path.join(ROOT, 'docs/coverage/mdn-javascript.csv'), 'utf8').split('\n').map(csvLine);
@@ -434,7 +438,8 @@ console.log(info("en-u-rg-gb"), "|", info("en-US-u-sd-gbsct"), "|", new Intl.Loc
       ['MDN: «Option values here take priority over extension keys in the locale identifier»', 'Locale/Locale', 'Option values here take priority over extension keys in the locale identifier'],
       ['MDN: «Both create a new Intl.Collator instance»', 'Collator/Collator', 'Both create a new Intl.Collator instance'],
       ['MDN: «The default is true for Thai (th) and false for all other languages»', 'Collator/Collator', 'The default is true for Thai (th) and false for all other languages'],
-      ['А MDN пишет, что метод «returns a weekInfo object with the properties firstDay, weekend and minimalDays»', 'Locale/getWeekInfo', 'returns a weekInfo object with the properties firstDay, weekend and minimalDays'],
+      ['MDN: «This property has been removed from the spec and is being removed from browsers because users generally expect ISO rules»', 'Locale/getWeekInfo',
+        'This property has been removed from the spec and is being removed from browsers because users generally expect ISO rules to be applied regardless of the locale'],
       ['MDN предупреждает про «-1, or some other negative value»', 'Collator', '-1, or some other negative value'],
     ];
     const lostMdn = fromMdn.filter(([inLecture, p, quote]) => !lt.includes(tight(inLecture)) || !tight(M[G + p] ?? '').includes(tight(quote))).map(([, p, quote]) => `${p} «${quote.slice(0, 30)}»`);
@@ -458,7 +463,7 @@ console.log(info("en-u-rg-gb"), "|", info("en-US-u-sd-gbsct"), "|", new Intl.Loc
     const nFromMdn = [
       ['MDN: «Intl.Locale() can only be constructed with new»', 'Locale/Locale', 'Intl.Locale() can only be constructed with new'],
       ['и «Option values here take priority over extension keys in the locale identifier»', 'Locale/Locale', 'Option values here take priority over extension keys in the locale identifier'],
-      ['Страница MDN говорит, что метод «returns a weekInfo object with the properties firstDay, weekend and minimalDays»', 'Locale/getWeekInfo', 'returns a weekInfo object with the properties firstDay, weekend and minimalDays'],
+      ['MDN: «This property has been removed from the spec and is being removed from browsers»', 'Locale/getWeekInfo', 'This property has been removed from the spec and is being removed from browsers'],
     ];
     const nlost = [...nFromSpec.filter(([inNotes, id, quote]) => !ns.includes(tight(inNotes)) || !tight(f(id)).includes(tight(quote))).map(([, id, quote]) => `${num(id)} «${quote.slice(0, 30)}»`),
       ...nFromMdn.filter(([inNotes, p, quote]) => !ns.includes(tight(inNotes)) || !tight(M[G + p] ?? '').includes(tight(quote))).map(([, p, quote]) => `${p} «${quote.slice(0, 30)}»`)];
@@ -518,9 +523,17 @@ console.log(info("en-u-rg-gb"), "|", info("en-US-u-sd-gbsct"), "|", new Intl.Loc
   // the MDN texts the lecture retells
   {
     const week = md[`${G}Locale/getWeekInfo`];
-    check((week.match(/minimalDays: \d \}/g) || []).length === 5 && week.includes('// { firstDay: 7, weekend: [5, 6], minimalDays: 1 }') && week.includes('// { firstDay: 6, weekend: [4, 5], minimalDays: 1 }')
-      && week.includes('// { firstDay: 5, weekend: [6, 7], minimalDays: 1 }') && lectureText.includes('и печатает minimalDays в каждом примере'),
-    'MDN getWeekInfo: all 5 examples print minimalDays (he 7/5,6, ar-AF 6/4,5, dv-MV 5/6,7, …) — the lecture says so');
+    check(!/minimalDays: \d/.test(week) && hasAll(week, ['// { firstDay: 7, weekend: [5, 6] }', '// { firstDay: 7, weekend: [6, 7] }', '// { firstDay: 1, weekend: [6, 7] }', '// { firstDay: 6, weekend: [4, 5] }', '// { firstDay: 5, weekend: [6, 7] }'])
+      && /- `minimalDays` \{\{deprecated_inline\}\} \{\{non-standard_inline\}\}/.test(week) && lectureText.includes('Третьего поля, minimalDays, нет ни в тексте 2026 года, ни в Chrome 158'),
+    'MDN getWeekInfo: the five examples have two fields, minimalDays is marked deprecated and non-standard — as the lecture says');
+    const notesPage = flat(builtSite.htmlOfFile(path.join(DAY, 'student.html')));
+    const lecturePage = flat(builtSite.htmlOfFile(path.join(DAY, 'lecture.html'))).replace(/ ;/g, ';');
+    check(hasNows(f('sec-textdirectionoflocale'), ['returns a String or undefined', 'If script is undefined, return undefined', 'return "ltr". Return undefined.'])
+      && lecturePage.includes('ltr, rtl или undefined; раздел 11') && notesPage.includes('ltr, rtl или undefined по письменности'),
+    'ECMA-402 15.5.14: the direction is ltr, rtl or undefined — so the reference table and the table of the notes');
+    const stale = ['returns a weekInfo object with', 'печатает minimalDays', 'Страница MDN говорит, что метод', 'ltr или rtl'];
+    const back = [['lecture', lecturePage], ['student', notesPage], ['tasks', flat(builtSite.htmlOfFile(path.join(DAY, 'tasks.html')))]].flatMap(([p, x]) => stale.filter((s) => x.includes(s)).map((s) => `${p}: ${s}`));
+    check(/^[0-9a-f]{40} 2026-11-29T/.test(mdnCommit) && back.length === 0, `no page of the day repeats what MDN has corrected or the two-valued direction: ${back.join(' | ') || 'none'}`);
     check(M[`${G}Locale/Locale`].includes('unlike most other Intl constructors, does not accept an array')
       && hasAll(M[`${G}Locale/maximize`], ['Other subtags after the "-u" in the locale identifier are called extension subtags and are not affected by the maximize() method', '// Note that the extension tags (after "-u") remain unchanged.'.replace('// ', '')])
       && md[`${G}Collator/compare`].includes('console.log(a.join(", ")); // "Odenwald, Österreich, Offenbach"') && md[`${G}Collator/compare`].includes('new Intl.Collator("de-u-co-phonebk")')

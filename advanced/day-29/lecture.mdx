@@ -110,12 +110,13 @@ console.log(run(() => field.of("hour")), "|", run(() => field.of("hours")), "|",
 
 Код страны — две буквы или три цифры; «TKM» из трёх букв не проходит грамматику даже при `fallback: "none"`. MDN:
 «`fallback` is only used if `code` is structurally valid». Старый код `iw` шаг 1.c меняет на `he` (день 27); `-u-` в
-коде языка запрещено, поле даты — одно из двенадцати слов таблицы 19, регистр важен.
+коде языка запрещено, поле даты — одно из двенадцати слов таблицы 19, регистр важен. Пустой код у `script` Chrome 158
+пропускает, хотя шаг 3.a велит бросить.
 
 ## 5. Chrome против текста: регистр кода {#case}
 
-По тексту код приводят всегда: страну — к верхнему регистру (шаг 2.b), письменность — «Latn» (3.e), календарь — к
-нижнему (4.c), валюту — к верхнему (8).
+По тексту код приводят у всех видов, кроме `dateTimeField` (шаг 5.b): страну — к верхнему регистру (шаг 2.b),
+письменность — «Latn» (3.e), календарь — к нижнему (4.c), валюту — к верхнему (8).
 
 <Scheme src="scheme-of.svg">of("tm"): по тексту — «Туркменистан», в Chrome 158 — сам код</Scheme>
 
@@ -186,14 +187,15 @@ PT1H30M | 1 час 30 минут | 1 ч 30 мин | 1 ч 30 мин | 1:30:00\
 </ResultBox>
 
 Слова склоняет `NumberFormat` с `style: "unit"`. Единиц `DurationFormat` не пересчитывает: 90 минут остаются
-минутами, переводит их `round` из `Temporal` (день 23 курса 2). Нулевая длительность — пустая строка, кроме `digital`.
+минутами, переводит их `round` из `Temporal` (день 23 курса 2). Нулевая длительность — пустая строка, если ни у одной единицы
+нет показа `always` (раздел 8).
 
 ## 8. Единицы: стиль и показ {#units}
 
 Шаг 15 [13.1.1](https://tc39.es/ecma402/2026/#sec-Intl.DurationFormat) обходит десять единиц таблицы 20 и для каждой
 зовёт GetDurationUnitOptions ([13.5.6](https://tc39.es/ecma402/2026/#sec-getdurationunitoptions)): стиль и показ
 (`hours` и `hoursDisplay`). Единица не названа — общий стиль и показ `auto`, ноль не пишется (шаг 3.c); названа —
-`always` (шаг 2).
+`always` (шаг 2). При `style: "digital"` часы, минуты и секунды — `always` и без имени (шаг 3.a).
 
 ```js
 const run = (f) => { try { return f(); } catch (e) { return e.name + ": " + e.message; } };
@@ -219,7 +221,8 @@ RangeError: Value numeric out of range for Intl.DurationFormat options property 
 `options.style` is not `"digital"`» — числовых часов в этой фразе нет, а в Chrome и в тексте — `always`. Слово после
 числа запрещает ValidateDurationUnitStyle
 ([13.5.6.2](https://tc39.es/ecma402/2026/#sec-validatedurationunitstyle), шаг 3), и сообщение Chrome об этом не
-говорит. У миллисекунд и меньших единиц `numeric` становится `fractional` (шаг 4): они печатаются долей секунд.
+говорит. У миллисекунд и меньших единиц `numeric` становится `fractional` с показом `auto` (шаг 4): они печатаются
+дробью ближайшей старшей единицы, обычно секунд.
 
 ## 9. Цифровой вид {#digital}
 
@@ -303,8 +306,8 @@ minusSign «-» hour, integer «1» hour, literal « » hour, unit «час» ho
 
 Минус — только у первой показанной единицы: дальше `signDisplay: "never"` (4.h.iii.3.a), а ноль впереди становится
 отрицательным (4.h.iii.2.b). Части без `unit` — от списка: ListFormatParts
-([13.5.14](https://tc39.es/ecma402/2026/#sec-listformatparts)) склеивает их `ListFormat` дня 28 с `type: "unit"`. MDN
-для английского показывает «1 hr, 46 min and 40 sec», Chrome 158 — запятые; это не ошибка, MDN и предупреждает: «the
+([13.5.14](https://tc39.es/ecma402/2026/#sec-listformatparts)) склеивает их `ListFormat` дня 28 с `type: "unit"`; у
+числовых единиц без `unit` ещё и разделитель между ними. MDN для английского показывает «1 hr, 46 min and 40 sec», Chrome 158 — запятые; это не ошибка, MDN и предупреждает: «the
 output may vary between implementations». В `narrow` месяцы и минуты — одна буква «m».
 
 ## 12. Язык есть, слов нет {#no-words}
@@ -352,8 +355,8 @@ false Привет 👍 Привет 👍🏽\
 false !👍🏽 тевирП
 </ResultBox>
 
-`slice(0, 8)` разрезал суррогатную пару, кодовые точки потеряли оттенок кожи, графемы целы. «ё» из двух точек и
-`"\r\n"` — по одной графеме. `index` сегмента — в 16-битных частях.
+`slice(0, 8)` разрезал суррогатную пару, кодовые точки потеряли оттенок кожи, графемы целы. «ё» из двух кодовых
+точек и `"\r\n"` — по одной графеме. `index` сегмента — в 16-битных частях.
 
 ## 14. Объект Segments {#segments}
 
@@ -388,7 +391,7 @@ false 9 0
 Segments помнит делитель и строку: каждый обход — новый итератор. `containing`
 ([19.5.2.1](https://tc39.es/ecma402/2026/#sec-%25intlsegmentsprototype%25.containing)) берёт индекс части (шаг 6), вне
 строки — `undefined` (7), и ищет границы в обе стороны (8–9). Итератор наследует от `Iterator` — методы дня 13 курса
-2 работают. `isWordLike` есть только у слов (19.7.1, шаг 10). `segment()` без аргумента — строка `"undefined"`.
+2 работают. `isWordLike` есть только при `granularity: "word"` (19.7.1, шаг 10): у слова — `true`, у запятой — `false`. `segment()` без аргумента — строка `"undefined"`.
 
 ## 15. Слова и предложения {#words}
 
@@ -480,7 +483,7 @@ Segmenter — единственный из трёх, кто знает `tk`; «
 | `granularity: "letter"` | `RangeError: Value letter out of range for Intl.Segmenter options property granularity` | 19.1.1, шаг 8 |
 
 Тихие подмены: `of("tm")` вернёт сам код; `uz` ответит словами языка браузера; лишнее поле длительности пропадёт; нулевая
-длительность — пустая строка. Завтра — день 30: числа и даты по спецификации и функции, зависящие от локали.
+длительность без `always` — пустая строка. Завтра — день 30: числа и даты по спецификации и функции, зависящие от локали.
 
 <Ref>
 | Раздел | Что делает и где мы это видели | Как разбираем |
@@ -580,7 +583,7 @@ Segmenter — единственный из трёх, кто знает `tk`; «
 <Cheatsheet>
 ```js
 // new Intl.DisplayNames("ru", { type: "region" }).of("TM") — type обязателен; код страны — ПРОПИСНЫМИ
-// fallback: "none" — undefined вместо кода; код с ошибкой — RangeError всегда
+// fallback: "none" — undefined вместо кода; код с ошибкой — RangeError при любом fallback (пустой у script Chrome пропускает)
 // new Intl.DurationFormat("ru", { style: "long" }).format({ hours: 1, minutes: 30 }) — единиц не пересчитывает
 // hours: "numeric" — минуты и секунды «00»; лишнее — secondsDisplay: "auto"
 // new Intl.Segmenter("tk", { granularity: "word" }).segment(text) — не массив; слова — isWordLike

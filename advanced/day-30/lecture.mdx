@@ -1,0 +1,537 @@
+---
+title: "День 30 — Числа и даты по спецификации, функции, зависящие от локали"
+day: День 30 • урок 1
+heading: "Числа и даты по спецификации, функции, зависящие от локали"
+lead: Курс 3, Advanced. Модуль «Intl целиком; числа и даты по спецификации» — пятый, последний день. 45 минут.
+css: |
+  h1 { border-bottom-color: #0891b2; }
+  h2 { color: #4f46e5; background: #ecfeff; border-left-color: #0891b2; }
+  h3 { color: #3730a3; }
+  .step-number { background: #0891b2; }
+  .toc a { color: #4f46e5; }
+---
+
+<Goals>
+- объяснять по шагам, почему `0.1 + 0.2` печатается семнадцатью цифрами, а `1.005` округляется по-разному;
+- знать, что в `Math` и `Date` стандарт требует точно, а что оставляет реализации;
+- собирать дату из частей, как MakeDay и TimeClip, и видеть переходы местного времени;
+- понимать, что делают `toLocaleString` и соседи и чего они стоят в цикле.
+</Goals>
+
+<Toc />
+
+## 1. Зачем {#why}
+
+Модуль кончается там, где `Intl` встречается с самим языком. День 1 отложил на сегодня объекты `Number` и `BigInt`, день
+26 — функции, зависящие от локали. Числа и даты мы знаем с Essentials, MakeDay видели на дне 21 курса 2; теперь — по
+шагам, с вопросом: что здесь точно, а что на совести браузера. Источник — глава
+[21](https://tc39.es/ecma262/2026/#sec-numbers-and-dates) ECMA-262 2026, глава
+[20](https://tc39.es/ecma402/2026/#locale-sensitive-functions) ECMA-402 2026 с её приложениями и Chrome. Блоки
+запускаем в папке дня 22.
+
+## 2. Самая короткая запись {#tostring}
+
+Число печатает Number::toString ([6.1.6.1.20](https://tc39.es/ecma262/2026/#sec-numeric-types-number-tostring)). Шаг 5
+ищет целые n, k и s: s × 10<sup>n−k</sup> должно читаться как это число, а цифр — k — как можно меньше. MDN: «the least
+number of significant figures necessary to distinguish the output from adjacent number values».
+
+<Scheme src="scheme-neighbors.svg">0.3 и его сосед: 16 цифр не хватает, 17-я различает</Scheme>
+
+```js
+const next = (x) => { const v = new DataView(new ArrayBuffer(8)); v.setFloat64(0, x); v.setBigUint64(0, v.getBigUint64(0) + 1n); return v.getFloat64(0); };
+console.log(0.1 + 0.2, next(0.3) === 0.1 + 0.2, (0.3).toFixed(20), next(0.3).toFixed(20));
+console.log(0.3000000000000001 === next(0.3), [..."123456789"].filter((c) => Number("0.3000000000000000" + c) === next(0.3)).join(""), "|", 5e-324, 3e-324 === 5e-324, 9007199254740993);
+console.log([1e20, 1e21, 0.000001, 1e-7, 100, -0, -1.5e-10].map(String).join(" | "));
+```
+
+<ResultBox>
+0.30000000000000004 true 0.29999999999999998890 0.30000000000000004441\
+false 234567 | 5e-324 true 9007199254740992\
+100000000000000000000 | 1e+21 | 0.000001 | 1e-7 | 100 | 0 | -1.5e-10
+</ResultBox>
+
+Сумма — следующее число после 0.3. Шестнадцати цифр мало: «0.3000000000000001» читается уже как другое число.
+Последняя цифра при этом не единственная: подошла бы любая от 2 до 7. Примечание 2 советует ближайшую к точному
+значению — 4.
+Без степени пишут при n от −5 до 21 (шаг 6), поэтому 1e20 — все цифры, а 1e21 — степень. `-0` — «0» (шаг 2).
+
+## 3. Chrome против текста: другие основания {#radix}
+
+Основание проверяет `toString` ([21.1.3.6](https://tc39.es/ecma262/2026/#sec-number.prototype.tostring)): шаг 4 —
+RangeError вне 2…36, даже у `NaN`. Дальше тот же алгоритм, и степени у других оснований не бывает. Самая короткая запись
+4/9 в троичной — «0.11», 0.652 в тридцатеричной — «0.jgo».
+
+```js
+console.log((255).toString(16), (-255).toString(36), (0.1).toString(16), (1e21).toString(10), (1e21).toString(16));
+console.log((4 / 9).toString(3), "|", (0.652).toString(30));
+const back = (s, r) => Number([...s].reduce((n, c) => n * BigInt(r) + BigInt(parseInt(c, 36)), 0n));
+console.log((1e21).toString(36), back((1e21).toString(36), 36) === 1e21, back((1e21).toString(16), 16) === 1e21, back(BigInt(1e21).toString(36), 36) === 1e21);
+```
+
+<ResultBox>
+ff -73 0.1999999999999a 1e+21 3635c9adc5dea00000\
+0.1022222222222222222222222222222222 | 0.jgo00000001\
+5v1j4f4ds7c000 false true true
+</ResultBox>
+
+Chrome печатает лишние цифры, а 1e21 по основанию 36 назад не читается — нарушены оба требования шага 5. У основания 10 и
+у степеней двойки мы расхождений не нашли: тысячи случайных чисел читаются назад, короче записи нет. Точное
+целое в других основаниях печатайте через `BigInt`.
+
+## 4. toFixed, toPrecision, toExponential {#fixed}
+
+Эти три берут точное значение числа — ℝ(x), а не его запись. `toFixed`
+([21.1.3.3](https://tc39.es/ecma262/2026/#sec-number.prototype.tofixed)) ищет целое n, чтобы n / 10<sup>f</sup> было ближе
+всего к x; из двух — большее (шаг 11.a). Знак снят раньше (шаг 9), поэтому ничья уходит от нуля.
+
+```js
+const run = (f) => { try { return f(); } catch (e) { return e.name; } };
+console.log([0.5, 1.5, 2.5, -0.5, -2.5].map((x) => x.toFixed(0)).join(" "), "|", (1.45).toFixed(1), (1.45).toFixed(20), "|", (-1e-7).toFixed(2), (-0).toFixed(2), (1e21).toFixed(2));
+console.log((25).toPrecision(1), (0.000001).toPrecision(2), (1e-7).toPrecision(2), (123456).toPrecision(2), (123456).toPrecision(6), "|", (12345).toExponential(3), (123456).toExponential());
+console.log(run(() => NaN.toFixed(101)), run(() => NaN.toPrecision(101)), run(() => NaN.toExponential(101)), "|", (1000000000000000128).toString(), (1000000000000000128).toFixed(0));
+```
+
+<ResultBox>
+1 2 3 -1 -3 | 1.4 1.44999999999999995559 | -0.00 0.00 1e+21\
+3e+1 0.0000010 1.0e-7 1.2e+5 123456 | 1.235e+4 1.23456e+5\
+RangeError NaN NaN | 1000000000000000100 1000000000000000128
+</ResultBox>
+
+1.45 — это 1.4499…, ничьей нет. От 1e21 `toFixed` отдаёт обычную запись (шаг 10). `toPrecision`
+([21.1.3.5](https://tc39.es/ecma262/2026/#sec-number.prototype.toprecision)) переходит на степень при e меньше −6 или не
+меньше p (шаг 10.c). Порядок проверок разный: `toFixed` сначала смотрит на аргумент (шаги 4–5), два других — на `NaN` (шаг
+4). Примечание 2: «The output of toFixed may be more precise than toString for some values».
+
+## 5. Одно число, три округления {#three}
+
+`Math.round` ([21.3.2.29](https://tc39.es/ecma262/2026/#sec-math.round)) отдаёт ничью числу, которое ближе к +∞. А
+`toLocaleString` берёт не двоичное значение: ToIntlMathematicalValue
+([16.5.16](https://tc39.es/ecma402/2026/#sec-tointlmathematicalvalue)) печатает число через Number::toString (шаг 4.c) и
+читает эту запись как точную десятичную дробь.
+
+<Scheme src="scheme-round.svg">1.005 на трёх путях: «1.00», «1.01» и 1</Scheme>
+
+```js
+const x = 1.005, two = { maximumFractionDigits: 2 };
+console.log(x.toFixed(20), String(x));
+console.log(x.toFixed(2), x.toLocaleString("en", two), Math.round(x * 100) / 100, x * 100);
+console.log([-2.5, -0.5, 0.5, 1.5, 2.5].map((n) => [n.toFixed(0), Math.round(n), n.toLocaleString("en", { maximumFractionDigits: 0 })].join("/")).join(" "));
+console.log(Object.is(Math.round(-0.5), -0), Math.round(0.49999999999999994), Math.floor(0.49999999999999994 + 0.5));
+```
+
+<ResultBox>
+1.00499999999999989342 1.005\
+1.00 1.01 1 100.49999999999999\
+\-3/-2/-3 -1/0/-1 1/1/1 2/2/2 3/3/3\
+true 0 1
+</ResultBox>
+
+«1.01» — не ошибка Chrome, так велит текст. Для денег выбирайте один путь и не смешивайте. `floor(x + 0.5)` — не
+`round`: сложение само округляет (примечание 2).
+
+## 6. Объекты Number и BigInt {#objects}
+
+`new Number(5)` создаёт объект со слотом \[\[NumberData\]\]; методы прототипа берут `this` через ThisNumberValue
+([21.1.3.7.1](https://tc39.es/ecma262/2026/#sec-thisnumbervalue)) — число или такой объект, иначе TypeError.
+
+```js
+const run = (f) => { try { return f(); } catch (e) { return e.name + ": " + e.message; } };
+console.log(Number.prototype.valueOf(), "|", run(() => BigInt.prototype.valueOf()));
+console.log(typeof new Number(5), new Number(5) === 5, Number(5n), Number(2n ** 70n), BigInt(1e21), "|", run(() => new BigInt(1)), "|", run(() => BigInt(1.5)));
+console.log(Number.prototype.toFixed.call(new Number(1.5), 1), "|", run(() => Number.prototype.toFixed.call("1.5", 1)));
+class Price extends Number { text() { return this.toFixed(2) + " ТМТ"; } }
+const price = new Price(12.5);
+console.log(price.text(), price + 1, typeof price, price instanceof Number);
+```
+
+<ResultBox>
+0 | TypeError: BigInt.prototype.valueOf requires that 'this' be a BigInt\
+object false 5 1.1805916207174113e+21 1000000000000000000000n | TypeError: BigInt is not a constructor | RangeError: The number 1.5 cannot be converted to a BigInt because it is not an integer\
+1.5 | TypeError: Number.prototype.toFixed requires that 'this' be a Number\
+12.50 ТМТ 13.5 object true
+</ResultBox>
+
+`Number.prototype` сам — объект Number со значением +0 (21.1.3), `BigInt.prototype` — нет (21.2.3). `Number(5n)` разрешён:
+ToNumeric пропускает `BigInt`, а шаг 1.b округляет ([21.1.1.1](https://tc39.es/ecma262/2026/#sec-number-constructor-number-value)).
+`BigInt` с `new` — TypeError (шаг 1 [21.2.1.1](https://tc39.es/ecma262/2026/#sec-bigint-constructor-number-value)), число с
+дробью — RangeError в NumberToBigInt ([21.2.1.1.1](https://tc39.es/ecma262/2026/#sec-numbertobigint)).
+
+## 7. Math: что оставлено браузеру {#math}
+
+`Math` ([21.3](https://tc39.es/ecma262/2026/#sec-math-object)) — обычный объект: ни вызвать, ни создать. Примечание к
+[21.3.2](https://tc39.es/ecma262/2026/#sec-function-properties-of-the-math-object) перечисляет 23 функции — от `acos` до
+`tanh`, — поведение которых «is not precisely specified here except to require specific results for certain argument
+values that represent boundary cases of interest». `sqrt` в списке нет: шаг 4
+[21.3.2.33](https://tc39.es/ecma262/2026/#sec-math.sqrt) требует ближайшее число к точному корню.
+
+```js
+const run = (f) => { try { return f(); } catch (e) { return e.name + ": " + e.message; } };
+console.log(Object.prototype.toString.call(Math), "|", run(() => Math()), "|", run(() => new Math()));
+console.log(Math.sqrt(2) === Math.SQRT2, Math.sin(Math.PI), Math.tan(Math.PI / 4), Math.hypot(1e200, 1e200), Math.sqrt(1e200 ** 2 + 1e200 ** 2));
+console.log(Math.max(), Math.min(), Math.hypot(), Object.is(Math.max(-0, 0), 0), Math.max(1, NaN), Math.hypot(NaN, Infinity), Math.pow(NaN, 0), "|", run(() => Math.max(1, 2n)));
+```
+
+<ResultBox>
+\[object Math\] | TypeError: Math is not a function | TypeError: Math is not a constructor\
+true 1.2246467991473532e-16 0.9999999999999999 1.414213562373095e+200 Infinity\
+\-Infinity Infinity 0 true NaN Infinity 1 | TypeError: Cannot convert a BigInt value to a number
+</ResultBox>
+
+MDN говорит то же: «Many Math functions have a precision that's implementation-dependent». Не сравнивайте результат `sin`
+или `tan` с ожидаемым через `===`.
+Граничные случаи закреплены: пустой `max` — −∞, `max(-0, 0)` — +0, `NaN` среди аргументов `max` — `NaN`. Но
+`hypot(NaN, Infinity)` — ∞ (бесконечность проверяют раньше), а `pow(NaN, 0)` — 1. `hypot` не переполнился там, где корень
+из суммы квадратов — уже `Infinity`.
+
+## 8. Math.sumPrecise {#sum}
+
+`Math.sumPrecise` ([21.3.2.34](https://tc39.es/ecma262/2026/#sec-math.sumprecise)) складывает математические значения без
+округления (шаг 7.b.iv.4.b) и округляет один раз, в конце (шаг 12).
+
+```js
+const run = (f) => { try { return f(); } catch (e) { return e.name + ": " + e.message; } };
+const add = (list) => list.reduce((a, b) => a + b, 0);
+console.log([[0.1, 0.2, 0.3], [1, 1e100, 1, -1e100], [1e308, 1e308, -1e308]].map((l) => add(l) + " / " + Math.sumPrecise(l)).join(" | "));
+console.log(Object.is(Math.sumPrecise([]), -0), Object.is(Math.sumPrecise([-0, 0]), 0), Math.sumPrecise([Infinity, -Infinity]), Math.sumPrecise(new Set([1, 2])));
+console.log(run(() => Math.sumPrecise([1, "2"])), "|", run(() => Math.sumPrecise(1, 2)), "|", Math.sumPrecise([0.1, 0.2]));
+let closed = false;
+function* items() { try { yield 1; yield "2"; yield 3; } finally { closed = true; } }
+run(() => Math.sumPrecise(items()));
+console.log(closed);
+```
+
+<ResultBox>
+0.6000000000000001 / 0.6 | 0 / 2 | Infinity / 1e+308\
+true true NaN 3\
+TypeError: Type of 'Iterator value' must be 'number', found 'string' | TypeError: \[object Number\] is not iterable | 0.30000000000000004\
+true
+</ResultBox>
+
+Аргумент — перебираемый объект, не список чисел. Приведения нет: строка — TypeError, и итератор закрывается (шаг 7.b.ii).
+Пустая сумма — `-0` (шаг 11). От «0.30000000000000004» метод не спасает, и MDN объясняет почему: литералы `0.1` и `0.2` уже
+больше одной и двух десятых. Порядок слагаемых не важен. Точна только
+сумма: делите её — снова округление.
+
+## 9. Момент — число {#time}
+
+Значение времени ([21.4.1.1](https://tc39.es/ecma262/2026/#sec-time-values-and-time-range)) — целое число миллисекунд от
+начала 1970 года UTC или `NaN`, в пределах ±8,64 × 10<sup>15</sup> — ровно сто миллионов суток в каждую сторону. TimeClip
+([21.4.1.31](https://tc39.es/ecma262/2026/#sec-timeclip)) отбрасывает дробь и всё, что дальше.
+
+```js
+console.log(new Date(8.64e15).toISOString(), new Date(8.64e15 + 1).getTime(), 8.64e15 / 864e5, Number.MAX_SAFE_INTEGER > 8.64e15);
+console.log([1.9, -1.9].map((t) => new Date(t).getTime()).join(), Object.is(new Date(-0).getTime(), 0), Object.is(new Date(-0.5).getTime(), 0));
+console.log((Date.UTC(2017, 0, 1) - Date.UTC(2016, 11, 31)) / 1000, Date.parse("2016-12-31T23:59:60Z"), new Date(Date.UTC(2016, 11, 31, 23, 59, 60)).toISOString());
+```
+
+<ResultBox>
++275760-09-13T00:00:00.000Z NaN 100000000 true\
+1,-1 true true\
+86400 NaN 2017-01-01T00:00:00.000Z
+</ResultBox>
+
+«Time values do not account for UTC leap seconds»: 31 декабря 2016 года секунд было 86 401, а по `Date` — 86 400, и
+секунда 60 — это уже первое января.
+
+## 10. Дата из частей {#make}
+
+<Scheme src="scheme-date.svg">new Date(2026, 13, 31) в Ашхабаде: от частей к значению времени</Scheme>
+
+Конструктор ([21.4.2.1](https://tc39.es/ecma262/2026/#sec-date)): части — ToNumber (шаги 5.b–5.h), MakeFullYear
+([21.4.1.30](https://tc39.es/ecma262/2026/#sec-makefullyear)) делает из 0…99 годы 1900-е (5.i), MakeDay
+([21.4.1.28](https://tc39.es/ecma262/2026/#sec-makeday)) и MakeTime считают дни и миллисекунды, MakeDate складывает (5.j),
+UTC(t) и TimeClip заканчивают (5.k). У `Date.UTC` то же без UTC(t). Повторим:
+
+```js
+const int = Math.trunc, leap = (y) => (y % 4 === 0 && y % 100 !== 0) || y % 400 === 0;
+const yearStart = (y) => 365 * (y - 1970) + Math.floor((y - 1969) / 4) - Math.floor((y - 1901) / 100) + Math.floor((y - 1601) / 400);
+function makeDay(year, month, date) {
+  const ym = int(year) + Math.floor(int(month) / 12), mn = ((int(month) % 12) + 12) % 12;
+  const lengths = [31, leap(ym) ? 29 : 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31];
+  return yearStart(ym) + lengths.slice(0, mn).reduce((a, b) => a + b, 0) + int(date) - 1;
+}
+const makeTime = (h, m, s, ms) => int(h) * 36e5 + int(m) * 6e4 + int(s) * 1000 + int(ms);
+const makeFullYear = (y) => (int(y) >= 0 && int(y) <= 99 ? 1900 + int(y) : int(y));
+const timeClip = (t) => (Math.abs(t) > 8.64e15 ? NaN : int(t) + 0);
+const utc = (y, m, d = 1, h = 0, min = 0, s = 0, ms = 0) => timeClip(makeDay(makeFullYear(y), m, d) * 864e5 + makeTime(h, min, s, ms));
+for (const parts of [[2026, 11, 1], [99, 0], [2026, 13, 31], [2026, 0, 0], [2026, -1, 1.9], [2026, 0, 1, 25, 61], [275760, 8, 13], [275760, 8, 14]]) {
+  const t = Date.UTC(...parts);
+  console.log(parts.join(), "→", Number.isNaN(t) ? "NaN" : new Date(t).toISOString().slice(0, -8), Object.is(utc(...parts), t));
+}
+const d = new Date(2026, 0, 31);
+d.setMonth(1);
+console.log(d.toLocaleDateString("ru"), new Date(99, 0).getFullYear(), new Date(new Date(2026, 0).setFullYear(99)).getFullYear());
+```
+
+<ResultBox>
+2026,11,1 → 2026-12-01T00:00 true\
+99,0 → 1999-01-01T00:00 true\
+2026,13,31 → 2027-03-03T00:00 true\
+2026,0,0 → 2025-12-31T00:00 true\
+2026,-1,1.9 → 2025-12-01T00:00 true\
+2026,0,1,25,61 → 2026-01-02T02:01 true\
+275760,8,13 → +275760-09-13T00:00 true\
+275760,8,14 → NaN true\
+03.03.2026 1999 99
+</ResultBox>
+
+Месяц за пределами года двигает год, день за пределами месяца — месяц: числа здесь не бросают, бывает `NaN`. У сеттера
+`setFullYear` MakeFullYear нет, поэтому 99 — это 99 год. На самом краю Chrome считает дальше текста:
+`Date.UTC(275760, 9, -20)` — число, хотя первого октября того года среди значений времени нет и шаг 8 MakeDay велит
+вернуть `NaN`.
+
+## 11. Местное время: пропуск и повтор {#local}
+
+LocalTime ([21.4.1.25](https://tc39.es/ecma262/2026/#sec-localtime)) прибавляет смещение пояса, UTC(t)
+([21.4.1.26](https://tc39.es/ecma262/2026/#sec-utc-t)) вычитает. Местное время бывает пропущенным или двойным; тогда берут
+смещение до перехода (шаги 4.c–4.d). В Ашхабаде такое было в 1981 году:
+
+```js
+console.log(new Date(1981, 3, 1).toString().slice(0, 33), "|", new Date(1981, 3, 1, 0, 30).getTime() === new Date(1981, 3, 1, 1, 30).getTime());
+const first = new Date(1981, 8, 30, 23, 30), second = new Date(first.getTime() + 36e5);
+console.log([first, second].map((t) => t.toTimeString().slice(0, 17)).join(" | "), first.getTimezoneOffset(), second.getTimezoneOffset());
+console.log(new Date(1900, 0, 1).getTimezoneOffset(), new Date(2026, 11, 1).getTimezoneOffset(), new Date(1900, 0, 1).toTimeString().slice(0, 17));
+```
+
+<ResultBox>
+Wed Apr 01 1981 01:00:00 GMT+0600 | true\
+23:30:00 GMT+0600 | 23:30:00 GMT+0500 -360 -300\
+\-233.53333333333333 -300 00:00:00 GMT+0353
+</ResultBox>
+
+Полуночи 1 апреля 1981 года в Ашхабаде не было, а 23:30 тридцатого сентября были дважды — конструктор взял первые. В 1900
+году пояса ещё нет, смещение — местное солнечное время с долями минуты. В другом поясе числа будут другие.
+
+## 12. Строка и дата {#parse}
+
+`Date.parse` ([21.4.3.2](https://tc39.es/ecma262/2026/#sec-date.parse)) сначала пробует формат
+[21.4.1.32](https://tc39.es/ecma262/2026/#sec-date-time-string-format), потом — как решит реализация. У даты без
+миллисекунд должны читаться назад строки `toString`, `toUTCString` и `toISOString`; о `toLocaleString` текст говорит: «is
+not required to produce the same Number value as the preceding three expressions».
+
+```js
+const d = new Date(2026, 11, 1), texts = [d.toString(), d.toUTCString(), d.toISOString()];
+console.log(texts.map((s) => Date.parse(s) === d.getTime()).join(), "|", d.toLocaleString("ru"), "→", new Date(d.toLocaleString("ru")).toLocaleDateString("ru", { dateStyle: "long" }));
+console.log(String(new Date(new Date(2026, 11, 25).toLocaleString("ru"))), "|", JSON.stringify(new Date(NaN)));
+const old = new Date(1900, 0, 1), y50 = new Date(Date.UTC(2000, 0));
+y50.setUTCFullYear(50);
+console.log([old.toString(), old.toISOString()].map((s) => Date.parse(s) - old.getTime()).join(), new Date(y50.toUTCString()).getUTCFullYear(), new Date(y50.toISOString()).getUTCFullYear());
+console.log(["2026-12-01", "2026-12-01T00:00", "2026-11-30T24:00", "2026-02-31", "2026-02-32", "2026-12-01T00:00+05:00"].map((s) => (Number.isNaN(Date.parse(s)) ? "NaN" : new Date(s).toISOString().slice(0, 16))).join(" "));
+```
+
+<ResultBox>
+true,true,true | 01.12.2026, 00:00:00 → 12 января 2026 г.\
+Invalid Date | null\
+32000,0 1950 50\
+2026-12-01T00:00 2026-11-30T19:00 2026-11-30T19:00 2026-03-03T00:00 NaN 2026-11-30T19:00
+</ResultBox>
+
+Первое декабря вернулось двенадцатым января, а 25-е не прочиталось вовсе. MDN называет один вид, который движки
+стараются понять: «major engines all try to support toLocaleString("en-US") format». День месяца в формате — от 01 до 31, поэтому
+«31 февраля» проходит и становится третьим марта. А обещание текста Chrome сдержал только для `toISOString`: в строке
+1900 года потеряны 32 секунды смещения (раздел 11), а год 50 из `toUTCString` прочитан как 1950-й.
+
+## 13. Глава 20: функции, зависящие от локали {#locale}
+
+Девять методов ECMA-262 описаны в ECMA-402 заново:
+
+| Метод | Что делает по шагам |
+| --- | --- |
+| `localeCompare` | новый %Intl.Collator% и сравнение (20.1.1, шаги 4–5) |
+| `toLocaleLowerCase`, `toLocaleUpperCase` | TransformCase (20.1.2.1) |
+| `toLocaleString` у `Number` и `BigInt` | новый %Intl.NumberFormat% (20.2.1 и 20.3.1, шаг 2) |
+| `toLocaleString`, `toLocaleDateString`, `toLocaleTimeString` у `Date` | `NaN` — «Invalid Date» (шаг 4), затем новый формат (шаг 5; 20.4.1–20.4.3) |
+| `toLocaleString` у массива | `toLocaleString` каждого элемента через разделитель (20.5.1) |
+
+```js
+const run = (f) => { try { return f(); } catch (e) { return e.name + ": " + e.message; } };
+console.log(new Date(NaN).toLocaleString("bad_tag"), "|", run(() => NaN.toLocaleString("bad_tag")), "|", run(() => "a".localeCompare("b", "bad_tag")));
+const keep = Intl.NumberFormat;
+Intl.NumberFormat = null;
+console.log((1234.5).toLocaleString("ru"), "|", (12345678901234567890n).toLocaleString("ru"), "|", (12345678901234567890).toLocaleString("ru"));
+Intl.NumberFormat = keep;
+const at = new Date(2026, 11, 1, 9, 5);
+console.log(at.toLocaleDateString("ru", { hour: "numeric" }), "|", at.toLocaleTimeString("ru", { day: "numeric" }), "|", run(() => at.toLocaleDateString("ru", { timeStyle: "short" })));
+console.log([1.5, 2.5].toLocaleString("ru"), "|", [1.5, null, undefined, [2]].toLocaleString("en"), "|", new Intl.ListFormat("ru", { type: "unit" }).format([1.5, 2.5].map((x) => x.toLocaleString("ru"))));
+```
+
+<ResultBox>
+Invalid Date | RangeError: Invalid language tag: bad_tag | RangeError: Invalid language tag: bad_tag\
+1&nbsp;234,5 | 12&nbsp;345&nbsp;678&nbsp;901&nbsp;234&nbsp;567&nbsp;890 | 12&nbsp;345&nbsp;678&nbsp;901&nbsp;234&nbsp;567&nbsp;000\
+01.12.2026, 9 | 1, 09:05:00 | TypeError: Invalid option : timeStyle\
+1,5,2,5 | 1.5,,,2 | 1,5 2,5
+</ResultBox>
+
+У испорченной даты локаль не проверяют: до неё не дошли. Подмена `Intl.NumberFormat` ничего не меняет — берётся
+встроенный объект. `toLocaleDateString` добавляет дату к часу и запрещает `timeStyle`. Разделитель массива — дело
+реализации (шаг 3) и от аргументов не зависит; в Chrome это запятая: «1,5,2,5» не прочитать. Для людей — `ListFormat` дня
+28, его советует и MDN.
+
+## 14. Регистр по языку {#case}
+
+TransformCase ([20.1.2.1](https://tc39.es/ecma402/2026/#sec-transform-case)) берёт только первую локаль списка (шаг 2.a);
+если у неё нет своих правил — язык `und` (шаг 6).
+
+```js
+const run = (f) => { try { return f(); } catch (e) { return e.name + ": " + e.message; } };
+console.log("I".toLocaleLowerCase("tr"), "I".toLocaleLowerCase(["xx", "tr"]), "i".toLocaleUpperCase("az-Latn"), "i".toLocaleUpperCase("tk"), new Intl.Collator(["xx", "tr"]).resolvedOptions().locale, "|", "Άνω".toLocaleUpperCase("el"), "Άνω".toUpperCase(), "|", "Ì".toLocaleLowerCase("lt").length);
+console.log("straße".toLocaleUpperCase(), "straße".toLocaleUpperCase().toLocaleLowerCase(), "|", run(() => "a".toLocaleLowerCase("tr_TR")), "|", run(() => "a".toLocaleLowerCase(null)));
+```
+
+<ResultBox>
+ı i İ I tr | ΑΝΩ ΆΝΩ | 3\
+STRASSE strasse | RangeError: Invalid language tag: tr_TR | TypeError: Cannot convert undefined or null to object
+</ResultBox>
+
+Конструкторы `Intl` взяли бы из списка второй язык, а здесь `["xx", "tr"]` значит «без правил». Свои правила в Chrome у
+турецкого, азербайджанского, литовского и греческого; у туркменского «i» и «I» — обычная пара. Обратного пути нет: «the
+functions are not symmetrical».
+
+## 15. Цена вызова и приложения {#cost}
+
+По шагам `toLocaleString` каждый раз создаёт форматировщик. MDN: «it is better to create an Intl.NumberFormat object and
+use its format() method». Примечание к главе 20 разрешает этого не делать: объекты «are
+never directly accessed by ECMAScript code and need not actually exist within an implementation».
+
+```js
+const data = Array.from({ length: 3000 }, (_, i) => i * 1.5), o = { style: "currency", currency: "TMT" };
+const best = (f) => Math.min(...Array.from({ length: 5 }, () => { const t = performance.now(); f(); return performance.now() - t; }));
+const nf = new Intl.NumberFormat("ru", o);
+const loop = best(() => data.map((x) => x.toLocaleString("ru", o))), one = best(() => data.map((x) => nf.format(x)));
+console.log(loop > one * 3, data.every((x) => x.toLocaleString("ru", o) === nf.format(x)));
+console.log(new Intl.NumberFormat("ru", { style: "currency", currency: "USD", maximumFractionDigits: 0 }).format(12.5), Object.prototype.toString.call(new Intl.Collator()));
+```
+
+<ResultBox>
+true true\
+13&nbsp;$ \[object Intl.Collator\]
+</ResultBox>
+
+В наших замерах две тысячи чисел с опциями заняли около 30 мс против 1 мс у одного форматировщика, дат — около 130 мс
+против 2, сортировка с `localeCompare` и опциями — около 100 мс против 2. Без опций разрыв меньше: у чисел 14 мс
+против 1, у дат его не было. Цифры ваши будут другими, вывод один: в цикле — один объект.
+
+Приложение [A](https://tc39.es/ecma402/2026/#annex-implementation-dependent-behaviour) перечисляет, что ECMA-402 оставил
+реализации: языки, имена, шаблоны, порядок сортировки, границы слов — многое из того, на чём мы спотыкались пять дней. Приложение
+[B](https://tc39.es/ecma402/2026/#annex-incompatibilities) — изменения между изданиями: дробных цифр у валюты можно задать
+меньше обычного (раньше — ошибка), тег у `Intl.Collator` — не «Object». Приложение
+[C](https://tc39.es/ecma402/2026/#sec-colophon) — чем написан сам текст: Ecmarkup.
+
+## 16. «Карточки 2.0»: итог недели {#cards}
+
+Средняя оценка и даты повторений: сумма — точная, форматировщики — по одному, перенос дней — на MakeDay.
+
+```js
+const percent = new Intl.NumberFormat("ru", { style: "percent", maximumFractionDigits: 1 });
+const day = new Intl.DateTimeFormat("ru", { day: "numeric", month: "long" });
+const average = (list) => (list.length ? Math.sumPrecise(list) / list.length : 0);
+const after = (date, days) => new Date(date.getFullYear(), date.getMonth(), date.getDate() + days);
+const marks = [0.1, 0.2, 0.3, 0.4, 0.7, 1];
+const today = new Date(2026, 11, 1);
+console.log(percent.format(average(marks)), percent.format(average([])), average([0.1, 0.2, 0.3]), (0.1 + 0.2 + 0.3) / 3);
+console.log([1, 3, 7, 31].map((n) => day.format(after(today, n))).join(", "), "|", day.format(after(new Date(2028, 1, 28), 1)));
+```
+
+<ResultBox>
+45&nbsp;% 0&nbsp;% 0.19999999999999998 0.20000000000000004\
+2 декабря, 4 декабря, 8 декабря, 1 января | 29 февраля
+</ResultBox>
+
+Пустой список проверен отдельно: `-0 / 0` — это `NaN`. `after` не знает ни длин месяцев, ни високосных лет — их знает
+MakeDay. До «0.2» среднее не дошло в обоих случаях: деление округляет само.
+
+## 17. Ошибки дня и что будет завтра {#errors-next}
+
+| Что случилось | Текст в Chrome | Где искать |
+| --- | --- | --- |
+| `(5).toString(1)` | `RangeError: toString() radix argument must be between 2 and 36` | 21.1.3.6, шаг 4 |
+| `(1).toFixed(101)` | `RangeError: toFixed() digits argument must be between 0 and 100` | 21.1.3.3, шаг 5 |
+| `Number.prototype.toString.call("5")` | `TypeError: Number.prototype.toString requires that 'this' be a Number` | 21.1.3.7.1, шаг 3 |
+| `BigInt(1.5)` | `RangeError: The number 1.5 cannot be converted to a BigInt because it is not an integer` | 21.2.1.1.1, шаг 1 |
+| `Math.sumPrecise([1, "2"])` | `TypeError: Type of 'Iterator value' must be 'number', found 'string'` | 21.3.2.34, шаг 7.b.ii |
+| `new Date(NaN).toISOString()` | `RangeError: Invalid time value` | 21.4.4.36, шаг 4 |
+| `new Date(5n)` | `TypeError: Cannot convert a BigInt value to a number` | 21.4.2.1, шаг 4.c.iii.1 |
+| `toLocaleDateString("ru", { timeStyle: "short" })` | `TypeError: Invalid option : timeStyle` | 20.4.2, шаг 5 |
+
+Тихие подмены: `toFixed(2)` и `toLocaleString` округляют по-разному; год 99 в конструкторе — это 1999; «31 февраля» — третье марта;
+`toLocaleString("ru")` читается назад другой датой. Завтра — день 31: наследие и совместимость, приложение B ECMA-262,
+`with` и устаревшие методы.
+
+<Ref>
+| Раздел | Что делает и где мы это видели | Как разбираем |
+| --- | --- | --- |
+| [21 Numbers and Dates](https://tc39.es/ecma262/2026/#sec-numbers-and-dates) | числа, `Math`, даты; разделы 2–12 | <Brief /> |
+| [21.1 Number Objects](https://tc39.es/ecma262/2026/#sec-number-objects) | объекты Number; разделы 4–6 | <Full /> |
+| [21.1.1 The Number Constructor](https://tc39.es/ecma262/2026/#sec-number-constructor) | вызов и `new`; раздел 6 | <Brief /> |
+| [21.1.2 Properties of the Number Constructor](https://tc39.es/ecma262/2026/#sec-properties-of-the-number-constructor) | константы и проверки (Essentials) | <Brief /> |
+| [21.1.3 Properties of the Number Prototype Object](https://tc39.es/ecma262/2026/#sec-properties-of-the-number-prototype-object) | сам — объект Number с +0; разделы 4, 6 | <Brief /> |
+| [21.1.4 Properties of Number Instances](https://tc39.es/ecma262/2026/#sec-properties-of-number-instances) | слот \[\[NumberData\]\]; раздел 6 | <Brief /> |
+| [21.2 BigInt Objects](https://tc39.es/ecma262/2026/#sec-bigint-objects) | объекты BigInt; раздел 6 | <Brief /> |
+| [21.2.1 The BigInt Constructor](https://tc39.es/ecma262/2026/#sec-bigint-constructor) | с `new` — TypeError; раздел 6 | <Brief /> |
+| [21.2.2 Properties of the BigInt Constructor](https://tc39.es/ecma262/2026/#sec-properties-of-the-bigint-constructor) | `asIntN`, `asUintN` (курс 2, день 21) | <Brief /> |
+| [21.2.3 Properties of the BigInt Prototype Object](https://tc39.es/ecma262/2026/#sec-properties-of-the-bigint-prototype-object) | не объект BigInt; раздел 6 | <Brief /> |
+| [21.2.4 Properties of BigInt Instances](https://tc39.es/ecma262/2026/#sec-properties-of-bigint-instances) | слот \[\[BigIntData\]\] | <Brief /> |
+| [21.3 The Math Object](https://tc39.es/ecma262/2026/#sec-math-object) | обычный объект; раздел 7 | <Full /> |
+| [21.3.1 Value Properties of the Math Object](https://tc39.es/ecma262/2026/#sec-value-properties-of-the-math-object) | `PI`, `E`, `SQRT2` и другие; раздел 7 | <Brief /> |
+| [21.3.2 Function Properties of the Math Object](https://tc39.es/ecma262/2026/#sec-function-properties-of-the-math-object) | что оставлено реализации; разделы 7, 8 | <Brief /> |
+| [21.4 Date Objects](https://tc39.es/ecma262/2026/#sec-date-objects) | даты; разделы 9–12 | <Brief /> |
+| [21.4.1 Overview of Date Objects and Definitions of Abstract Operations](https://tc39.es/ecma262/2026/#sec-overview-of-date-objects-and-definitions-of-abstract-operations) | операции над временем; разделы 9–11 | <Full /> |
+| [21.4.2 The Date Constructor](https://tc39.es/ecma262/2026/#sec-date-constructor) | от частей к моменту; раздел 10 | <Brief /> |
+| [21.4.3 Properties of the Date Constructor](https://tc39.es/ecma262/2026/#sec-properties-of-the-date-constructor) | `now`, `parse`, `UTC`; разделы 10, 12 | <Brief /> |
+| [21.4.4 Properties of the Date Prototype Object](https://tc39.es/ecma262/2026/#sec-properties-of-the-date-prototype-object) | методы дат; разделы 10–12 | <Brief /> |
+| [21.4.5 Properties of Date Instances](https://tc39.es/ecma262/2026/#sec-properties-of-date-instances) | слот \[\[DateValue\]\]; раздел 9 | <Brief /> |
+| [20 Locale Sensitive Functions of the ECMAScript Language Specification](https://tc39.es/ecma402/2026/#locale-sensitive-functions) | методы ECMA-262 заново; разделы 13–15 | <Full /> |
+| [20.1 Properties of the String Prototype Object](https://tc39.es/ecma402/2026/#sup-properties-of-the-string-prototype-object) | методы строк; разделы 13, 14 | <Brief /> |
+| [20.1.1 String.prototype.localeCompare ( that \[ , locales \[ , options \] \] )](https://tc39.es/ecma402/2026/#sup-String.prototype.localeCompare) | новый Collator; раздел 13 | <Brief /> |
+| [20.1.2 String.prototype.toLocaleLowerCase ( \[ locales \] )](https://tc39.es/ecma402/2026/#sup-string.prototype.tolocalelowercase) | TransformCase; раздел 14 | <Brief /> |
+| [20.1.3 String.prototype.toLocaleUpperCase ( \[ locales \] )](https://tc39.es/ecma402/2026/#sup-string.prototype.tolocaleuppercase) | TransformCase; раздел 14 | <Brief /> |
+| [20.2 Properties of the Number Prototype Object](https://tc39.es/ecma402/2026/#sup-properties-of-the-number-prototype-object) | метод чисел; раздел 13 | <Brief /> |
+| [20.2.1 Number.prototype.toLocaleString ( \[ locales \[ , options \] \] )](https://tc39.es/ecma402/2026/#sup-number.prototype.tolocalestring) | новый NumberFormat; разделы 5, 13 | <Brief /> |
+| [20.3 Properties of the BigInt Prototype Object](https://tc39.es/ecma402/2026/#sup-properties-of-the-bigint-prototype-object) | метод BigInt; раздел 13 | <Brief /> |
+| [20.3.1 BigInt.prototype.toLocaleString ( \[ locales \[ , options \] \] )](https://tc39.es/ecma402/2026/#sup-bigint.prototype.tolocalestring) | все цифры; раздел 13 | <Brief /> |
+| [20.4 Properties of the Date Prototype Object](https://tc39.es/ecma402/2026/#sup-properties-of-the-date-prototype-object) | методы дат; раздел 13 | <Brief /> |
+| [20.4.1 Date.prototype.toLocaleString ( \[ locales \[ , options \] \] )](https://tc39.es/ecma402/2026/#sup-date.prototype.tolocalestring) | `NaN` раньше локали; раздел 13 | <Brief /> |
+| [20.4.2 Date.prototype.toLocaleDateString ( \[ locales \[ , options \] \] )](https://tc39.es/ecma402/2026/#sup-date.prototype.tolocaledatestring) | дата обязательна; раздел 13 | <Brief /> |
+| [20.4.3 Date.prototype.toLocaleTimeString ( \[ locales \[ , options \] \] )](https://tc39.es/ecma402/2026/#sup-date.prototype.tolocaletimestring) | время обязательно; раздел 13 | <Brief /> |
+| [20.5 Properties of the Array Prototype Object](https://tc39.es/ecma402/2026/#sup-properties-of-the-array-prototype-object) | метод массива; раздел 13 | <Brief /> |
+| [20.5.1 Array.prototype.toLocaleString ( \[ locales \[ , options \] \] )](https://tc39.es/ecma402/2026/#sup-array.prototype.tolocalestring) | разделитель — реализация; раздел 13 | <Brief /> |
+| [A Implementation Dependent Behaviour](https://tc39.es/ecma402/2026/#annex-implementation-dependent-behaviour) | что оставлено реализации; раздел 15 | <Brief /> |
+| [B Additions and Changes That Introduce Incompatibilities with Prior Editions](https://tc39.es/ecma402/2026/#annex-incompatibilities) | изменения между изданиями; раздел 15 | <Brief /> |
+| [C Colophon](https://tc39.es/ecma402/2026/#sec-colophon) | чем написан текст; раздел 15 | <Brief /> |
+</Ref>
+
+<Cheatsheet>
+```js
+// String(x) — самая короткая запись, которая читается назад; у оснований не 10 и не 2, 4, 8, 16, 32 Chrome может ошибиться
+// toFixed — точное двоичное значение, ничья от нуля; toLocaleString — десятичная запись; Math.round — ничья к +∞
+// Math.sumPrecise(список) — одно округление; строки — TypeError; пустой список — -0
+// Date.UTC(год, месяц, день…): 0…99 — годы 1900-е, лишнее переносится, край — ±8.64e15
+// дату назад читают из toISOString, не из toLocaleString
+// в цикле — один Intl.NumberFormat / DateTimeFormat / Collator, а не toLocaleString и localeCompare с опциями
+```
+</Cheatsheet>
+
+<Selfcheck>
+1. Почему `0.1 + 0.2` печатается семнадцатью цифрами?
+   <Answer>Шаг 5 Number::toString ищет самую короткую запись, которая читается назад. Это число — сосед 0.3, и шестнадцати
+   цифр, чтобы их различить, мало.</Answer>
+2. Почему `(1.005).toFixed(2)` — «1.00», а `(1.005).toLocaleString("en", { maximumFractionDigits: 2 })` — «1.01»?
+   <Answer>`toFixed` берёт точное двоичное значение, 1.00499…, а ToIntlMathematicalValue — десятичную запись «1.005», и это
+   ничья.</Answer>
+3. Чем пустая сумма `Math.sumPrecise([])` отличается от `[].reduce((a, b) => a + b, 0)`?
+   <Answer>Она `-0` (шаг 11), а `reduce` вернёт своё начальное значение, 0.</Answer>
+4. Что вернёт `new Date(2026, 13, 31)` и какая операция это сделала?
+   <Answer>Третье марта 2027 года: MakeDay перенесла месяц 13 в февраль 2027 года, а 31-й день — в март.</Answer>
+5. Почему `new Date(NaN).toLocaleString("bad_tag")` не бросает?
+   <Answer>Шаг 4 раздела 20.4.1 возвращает «Invalid Date» раньше, чем шаг 5 разберёт тег.</Answer>
+</Selfcheck>
+
+<Sources>
+По материалам [MDN Web Docs](https://developer.mozilla.org/en-US/docs/Web/JavaScript/Reference/Global_Objects/Number/toString)
+(Number.prototype.toString(), Number.prototype.toLocaleString(), Math, Math.sumPrecise(), Date.parse(),
+Array.prototype.toLocaleString(), авторы — Mozilla Contributors),
+лицензия [CC BY-SA 2.5](https://creativecommons.org/licenses/by-sa/2.5/); главный источник дня — спецификации
+[ECMA-262 2026](https://tc39.es/ecma262/2026/) и [ECMA-402 2026](https://tc39.es/ecma402/2026/).
+Эта страница — [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/),
+условия целиком в [LICENSE](../../LICENSE).
+</Sources>

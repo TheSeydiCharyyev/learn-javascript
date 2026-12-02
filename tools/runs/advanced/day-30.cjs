@@ -28,7 +28,11 @@
 // specifications and of MDN it retells; every step and section number it names; the days it points to say what it says;
 // the reference table holds all 38 rows of the day's plan (20 of ECMA-262, 18 of ECMA-402) with their marks and titles,
 // every anchor exists in its specification and every link whose text starts with a number names the section of that
-// number; the footer.
+// number; the footer. The notes: each of their 3 blocks prints what the comments of its console.log lines say; homework
+// 1 — five outputs to predict; 2 — five errors with the texts of Chrome and their steps; 3 — the reference money(x)
+// against toFixed(2); 4 — the reference titleCase(text, lang) in three languages and with ["xx", "tr"]; their English
+// quotes (three of the specifications and two of MDN in their places), what they retell, the 12 rows of their tables, the
+// steps and numbers those rows name, and the footer.
 // MDN is read from tools/.cache/mdn-day-30 — the 10 pages the lecture quotes or retells, at one commit of mdn/content
 // (01.12.2026, the hash is in its file COMMIT); the plan of the day has no MDN pages. To get the pages again:
 // https://raw.githubusercontent.com/mdn/content/<COMMIT>/files/en-us/web/javascript/<path>/index.md
@@ -252,6 +256,9 @@ for (let k = 0; k < 3; k++) console.log([best(() => data.map((x) => x.toLocaleSt
   const lectureText = await src.evaluate(() => document.querySelector('.container').innerText);
   await src.goto(builtSite.urlOfFile(path.join(DAY22, 'lecture.html')));
   const indexHtml = await src.evaluate(() => [...document.querySelectorAll('pre.code[data-file]')].find((pre) => pre.dataset.file === 'index.html')?.textContent);
+  await src.goto(builtSite.urlOfFile(path.join(DAY, 'student.html')));
+  const notesBlocks = await src.evaluate(() => [...document.querySelectorAll('pre.code')].map((pre) => ({ js: pre.matches('.js'), file: pre.dataset.file || null, code: pre.textContent })));
+  const notesText = await src.evaluate(() => document.querySelector('.container').innerText);
   await ctx0.close();
   // the whole page as text without tags: the answers of the self-check are hidden and have no innerText
   const lectureFlat = flat(builtSite.htmlOfFile(path.join(DAY, 'lecture.html'))).replace(/ :/g, ':');
@@ -440,6 +447,57 @@ console.log(Date.UTC(2027, 1, 1) / 864e5, Date.UTC(2026, 13, 31) / 864e5, Date.U
       && hasAll(label(dt), ['первый день февраля 2027 года — день 20850, плюс 31 минус 1 — день 20880', 'MakeDate: 20880 × 86400000 = 1804032000000', 'UTC(t): минус пять часов — 1804014000000', 'это 3 марта 2027 года']),
     `scheme 3: new Date(2026, 13, 31) by its operations — day 20880, 1804032000000, five hours of Ashgabat, 3 March 2027 ${JSON.stringify(values[2])}`);
   }
+
+  // the notes: every console.log line writes its output in its comment
+  {
+    const commented = (code) => code.split(LF).filter((l) => l.includes('console.log(') && l.includes('//'))
+      .map((l) => l.slice(l.lastIndexOf('//') + 2).trim().split(' — ')[0]);
+    check(notesBlocks.length === 3 && notesBlocks.every((x) => x.js && !x.file)
+      && notesText.includes('Блоки конспекта — это main.js в папке дня 22, как в лекции.'),
+    `student: 3 js blocks without a file name, main.js of the folder of day 22 (${notesBlocks.length})`);
+    for (const [i, blk] of notesBlocks.entries()) {
+      const want = commented(blk.code);
+      const out = await runFolder(b, page(blk.code), { lines: want.length });
+      if (!quiet) { console.log(`\n--- student #${i}: ${blk.code.split(LF)[0].slice(0, 70)}`); for (const l of out) console.log(`    > ${l}`); }
+      check(want.length === 3 && same(out, want), `student #${i}: output = comments ${JSON.stringify(out)}`);
+    }
+    // what the comments say after the dash: the boxes and experiments of the lecture stand behind it
+    const tails = notesBlocks.flatMap((x) => x.code.split(LF).filter((l) => l.includes('console.log(') && l.includes('//')).map((l) => l.slice(l.lastIndexOf('//')).split(' — ').slice(1).join(' — ')));
+    check(same(tails, ['самая короткая запись; степень — при n меньше −5 или больше 21', 'toFixed берёт двоичное значение, toLocaleString — запись; ничья: toFixed — от нуля, round — к +∞', 'одно округление в конце; пустая сумма — −0',
+      'момент — целые миллисекунды в пределах ±8.64e15; в строке секунды 60 нет', 'MakeDay переносит месяц и день; пропущенная полночь стала часом ночи', 'toLocaleString("ru") назад не читается; «31 февраля» — третье марта',
+      'NaN проверяют раньше локали; у BigInt все цифры; разделитель массива — запятая', 'регистр берёт только первую локаль, Collator — первую из тех, что знает; у tk обычная пара', 'строки те же, но цикл toLocaleString в разы медленнее']),
+    'student: what the nine comments add is what the boxes and the experiments of the lecture showed (sections 2, 4, 5, 8, 9, 10, 11, 12, 13, 14, 15)');
+  }
+
+  // the notes, homework 1–4: by experiment
+  const homework = [];
+  const HW3 = `const nf = new Intl.NumberFormat("en", { minimumFractionDigits: 2, maximumFractionDigits: 2, useGrouping: false });
+function money(x) { return nf.format(x); }`;
+  const HW4 = `function titleCase(text, lang) {
+  return text.split(" ").map((w) => w.slice(0, 1).toLocaleUpperCase(lang) + w.slice(1).toLocaleLowerCase(lang)).join(" ");
+}`;
+  {
+    const hw1 = await one('console.log([(0.125).toFixed(2), (2.675).toFixed(2), (123.456).toPrecision(2), new Date(Date.UTC(2026, 1, 30)).toISOString().slice(0, 10), "i".toLocaleUpperCase(["xx", "tr"])].join(" | "), "|", (2.675).toFixed(20));');
+    check(hw1 === '0.13 | 2.67 | 1.2e+2 | 2026-03-02 | I | 2.67499999999999982236'
+      && ['(0.125).toFixed(2)', '(2.675).toFixed(2)', '(123.456).toPrecision(2)', 'new Date(Date.UTC(2026, 1, 30)).toISOString().slice(0, 10)', '"i".toLocaleUpperCase(["xx", "tr"])'].every((s) => notesText.includes(s)),
+    `student homework 1: an exact tie goes away from zero, 2.675 is 2.67499…, e = 2 is not less than p, 30 February is 2 March, ["xx", "tr"] has no rules ${JSON.stringify(hw1)}`);
+    const hw2 = await one(`const run = (f) => { try { f(); return "ok"; } catch (e) { return e.name + ": " + e.message; } };
+console.log([run(() => (1).toPrecision(0)), run(() => Number.prototype.valueOf.call("1")), run(() => Math.sumPrecise([1n])), run(() => Date.prototype.toISOString.call({})), run(() => new Date(2026, 0).toLocaleTimeString("ru", { dateStyle: "short" }))].join(" | "));`);
+    check(hw2 === "RangeError: toPrecision() argument must be between 1 and 100 | TypeError: Number.prototype.valueOf requires that 'this' be a Number | TypeError: Type of 'Iterator value' must be 'number', found 'bigint' | TypeError: Method Date.prototype.toISOString called on incompatible receiver #<Object> | TypeError: Invalid option : dateStyle"
+      && ['(1).toPrecision(0)', 'Number.prototype.valueOf.call("1")', 'Math.sumPrecise([1n])', 'Date.prototype.toISOString.call({})', 'new Date(2026, 0).toLocaleTimeString("ru", { dateStyle: "short" })'].every((s) => notesText.includes(s)),
+    `student homework 2: five errors — 21.1.3.5 step 5, 21.1.3.7 step 1 with 21.1.3.7.1 step 3, 21.3.2.34 step 7.b.ii, 21.4.4.36 step 2, 20.4.3 step 5 ${JSON.stringify(hw2)}`);
+    const hw3 = await one(`${HW3}\nconsole.log([1.005, 2.675, 8.345, -1.005, 0.5].map((x) => money(x) + "/" + x.toFixed(2)).join(" "), "|", (8.345).toFixed(20), (1.005).toFixed(20));`);
+    check(hw3 === '1.01/1.00 2.68/2.67 8.35/8.35 -1.01/-1.00 0.50/0.50 | 8.34500000000000063949 1.00499999999999989342'
+      && notesText.includes('Напишите money(x): строка с двумя цифрами после точки, округление — как у записи числа, один Intl.NumberFormat на все вызовы.')
+      && notesText.includes('Проверьте 1.005, 2.675, 8.345, -1.005 и 0.5: «1.01», «2.68», «8.35», «-1.01», «0.50». Где разошёлся toFixed(2) и почему 8.345 он округлил так же?'),
+    `student homework 3: the reference money rounds the written number with one NumberFormat; toFixed differs for 1.005, 2.675 and -1.005, and agrees for 8.345, whose exact value is above the tie ${JSON.stringify(hw3)}`);
+    const hw4code = `${HW4}\nconsole.log([titleCase("istanbul IŞIK", "tr"), titleCase("istanbul IŞIK", "en"), titleCase("salam DÜNÝÄ", "tk"), titleCase("istanbul IŞIK", ["xx", "tr"])].join(" | "));`;
+    const hw4 = await one(hw4code);
+    check(hw4 === 'İstanbul Işık | Istanbul Işik | Salam Dünýä | Istanbul Işik'
+      && notesText.includes('Напишите titleCase(text, lang): первая буква слова — toLocaleUpperCase(lang), остальные — toLocaleLowerCase(lang).') && notesText.includes('Проверьте «istanbul IŞIK» с "tr" и "en" («İstanbul Işık» и «Istanbul Işik») и «salam DÜNÝÄ» с "tk" («Salam Dünýä»). Что выйдет с ["xx", "tr"] и почему?'),
+    `student homework 4: the reference titleCase — Turkish rules with "tr" only, the ordinary pair with "en" and "tk", ["xx", "tr"] is und ${JSON.stringify(hw4)}`);
+    homework.push(hw1, hw2, hw3, hw4, HW3, hw4code);
+  }
   await b.close();
 
   // ECMA-262 2026, ECMA-402 2026 and the MDN pages the lecture quotes
@@ -506,7 +564,57 @@ console.log(Date.UTC(2027, 1, 1) / 864e5, Date.UTC(2026, 13, 31) / 864e5, Date.U
     check(/^[0-9a-f]{40} 2026-12-01T/.test(mdnCommit) && back.length === 0, `MDN is the pinned copy of 01.12.2026; no phrase the lecture must not have: ${back.join(' | ') || 'none'}`);
   }
 
-  // the steps the lecture and its schemes name
+  // the notes: their English quotes are in the corpus, the ones of the specifications and MDN in their places and their
+  // own clause or page; what they retell; the rows of their tables (the steps are in the list below); the footer
+  {
+    const ns = tight(notesText);
+    const corpus = tight([flat(ch21), f(262, 'sec-numeric-types-number-tostring'), flat(ch20), ...Object.values(M), ...outputs, ...homework, ...js.map((x) => x.code), ...notesBlocks.map((x) => x.code)].join(' '));
+    const nquotes = [...notesText.matchAll(/«([A-Za-z][^»]*)»/g)].map((m) => tight(m[1])).filter((x) => !/[а-яё]/i.test(x) && x.length > 3);
+    const nmissing = nquotes.filter((x) => !corpus.includes(x));
+    const places = [
+      ['«The output of toFixed may be more precise than toString for some values» (21.1.3.3, примечание 2).', f(262, 'sec-number.prototype.tofixed'), 'Note 2 The output of toFixed may be more precise than toString for some values'],
+      ['MDN: «Many Math functions have a precision that\'s implementation-dependent»; sqrt среди них нет.', M.math, 'Many Math functions have a precision that\'s implementation-dependent'],
+      ['«Time values do not account for UTC leap seconds».', f(262, 'sec-time-values-and-time-range'), 'Time values do not account for UTC leap seconds'],
+      ['MDN: «it is better to create an Intl.NumberFormat object and use its format() method» — в цикле держите один форматировщик.', M['number/tolocalestring'], 'it is better to create an Intl.NumberFormat object and use its format() method'],
+      ['NaN — «Invalid Date» раньше локали, затем новый DateTimeFormat', f(402, 'sup-date.prototype.tolocaletimestring'), 'If x is NaN, return "Invalid Date"'],
+    ];
+    const nlost = places.filter(([inNotes, where, quote]) => !ns.includes(tight(inNotes)) || !hasNows(where ?? '', [quote])).map(([, , quote]) => quote.slice(0, 40));
+    check(nquotes.length === 9 && nmissing.length === 0 && nlost.length === 0,
+      `student: the English quotes of the notes (${nquotes.length}) are in the specifications, MDN, the output of Chrome or the code (not found: ${nmissing.join(' | ') || 'none'}); three of the specifications (21.1.3.3, 21.4.1.1, 20.4.1–20.4.3) and two of MDN (Math, toLocaleString) in their places (lost: ${nlost.join(' | ') || 'none'})`);
+    const told = ['Выжимка лекции: запись и округление чисел, дата из частей, функции, зависящие от локали.', 'Число печатается самой короткой записью, которая читается назад; toFixed округляет двоичное значение, toLocaleString — запись.',
+      'Дата — целое число миллисекунд, из частей его собирают MakeDay и TimeClip.', 'localeCompare и toLocaleString чисел и дат при каждом вызове создают новый объект Intl.', 'Для денег выбирайте один путь.',
+      'У 23 функций Math, от acos до tanh, текст требует только граничные случаи', 'Сеттер setFullYear годы 0…99 в 1900-е не переводит.', 'Назад Chrome надёжно читает только toISOString: toUTCString — с года 100, toString в Ашхабаде — с 1924-го.',
+      'Свои правила регистра в Chrome — у tr, az, lt и el. Список для людей — ListFormat.'];
+    check(told.every((s) => notesText.includes(s)), `student: ${told.length} sentences the notes retell from the lecture (checked above): missing ${told.filter((s) => !notesText.includes(s)).join(' | ') || 'none'}`);
+    const rowsOf = notesText.split(LF).map((l) => l.split('\t').map((x) => x.trim())).filter((r) => r.length === 3 && r[0] !== 'Что');
+    const wantRows = [
+      ['запись', '6.1.6.1.20: 2, 5, 6', '−0 — «0»; самая короткая запись; без степени при n от −5 до 21'],
+      ['toFixed', '21.1.3.3: 4–5, 9, 10, 11.a', 'f от 0 до 100; знак снят; от 1e21 — как String; ничья — большее n'],
+      ['toPrecision', '21.1.3.5: 4, 5, 10.c', 'NaN — раньше аргумента; p от 1 до 100; степень при e меньше −6 или не меньше p'],
+      ['sumPrecise', '21.3.2.34: 7.b.ii, 7.b.iv.4.b, 11, 12', 'не число — TypeError; сумма точная; пустая — −0; одно округление'],
+      ['момент', '21.4.1.1; 21.4.1.31: 2, 3', 'целые миллисекунды от 1970 года UTC или NaN; TimeClip режет дробь и всё за ±8.64e15'],
+      ['из частей', '21.4.2.1: 5.b–5.k; 21.4.1.28: 8', 'ToNumber, MakeFullYear (0…99 — 1900-е), MakeDay, MakeTime, MakeDate, UTC(t), TimeClip'],
+      ['местное время', '21.4.1.26: 4.c–4.d', 'двойное — первое, пропущенное — по смещению до перехода'],
+      ['строка', '21.4.3.2; 21.4.1.32', 'сначала формат, потом — реализация; день — от 01 до 31, секунды — до 59'],
+      ['localeCompare, toLocaleString', '20.1.1: 4–5; 20.2.1, 20.3.1: 2', 'каждый вызов — новый Collator или NumberFormat'],
+      ['даты', '20.4.1–20.4.3: 4, 5', 'NaN — «Invalid Date» раньше локали, затем новый DateTimeFormat'],
+      ['регистр', '20.1.2.1: 2.a, 6', 'только первая локаль; нет своих правил — und'],
+      ['массив', '20.5.1: 3, 6.c', 'разделитель — дело реализации; null и undefined — пустые места'],
+    ];
+    const badRows = wantRows.filter((r, i) => !same(rowsOf[i], r)).map((r) => r.slice(0, 2).join(' '));
+    check(rowsOf.length === 12 && badRows.length === 0, `student: the 12 rows of its three tables — the steps of the lecture and what they do: ${badRows.join(' | ') || 'all'}`);
+    check(hasNows(f(262, 'sec-date-time-string-format'), ['ss is the number of complete seconds since the start of the minute as two decimal digits from 00 to 59'])
+      && hasNows(f(262, 'sec-timeclip'), ['If abs (ℝ (time)) > 8.64 × 10 15, return NaN', 'Return 𝔽 (! ToIntegerOrInfinity (time))']) && hasNows(f(262, 'sec-number.prototype.valueof'), ['Return ? ThisNumberValue (this value)']),
+    'student: 21.4.1.32 — seconds from 00 to 59; 21.4.1.31 — beyond ±8.64e15 NaN, then ToIntegerOrInfinity; 21.1.3.7 — valueOf is ThisNumberValue');
+    const notesHtml = builtSite.htmlOfFile(path.join(DAY, 'student.html'));
+    const nFooter = notesHtml.slice(notesHtml.indexOf('<div class="sources">'));
+    check(['(Number.prototype.toString(), Number.prototype.toLocaleString(), Math, Math.sumPrecise(), Date.parse(),\nArray.prototype.toLocaleString(), авторы — Mozilla Contributors)', 'Mozilla Contributors',
+      'спецификации\n<a href="https://tc39.es/ecma262/2026/">ECMA-262 2026</a> и <a href="https://tc39.es/ecma402/2026/">ECMA-402 2026</a>'].every((s) => nFooter.includes(s))
+      && (notesHtml.match(/developer\.mozilla\.org/g) || []).length === 1 && !/tc39\.es\/ecma(262|402)\/2026\/#/.test(notesHtml),
+    'student: the footer names the MDN pages, ECMA-262 2026 and ECMA-402 2026; MDN is linked once; section numbers without links');
+  }
+
+  // the steps the lecture, its schemes and the notes name
   const steps = [
     [262, 'sec-numeric-types-number-tostring', 'If x is either +0', '2'],
     [262, 'sec-numeric-types-number-tostring', 'Let n, k, and s be integers such that', '5'],
@@ -541,6 +649,12 @@ console.log(Date.UTC(2027, 1, 1) / 864e5, Date.UTC(2026, 13, 31) / 864e5, Date.U
     [262, 'sec-utc-t', 'If possibleInstants is not empty, then', '4.c'],
     [262, 'sec-utc-t', 'represents a local time skipped at a positive time zone transition', '4.d.i'],
     [262, 'sec-date.prototype.toisostring', 'If tv is NaN, throw a RangeError exception', '4'],
+    [262, 'sec-date.prototype.toisostring', 'Perform ? RequireInternalSlot (dateObject, [[DateValue]])', '2'],
+    [262, 'sec-number.prototype.toprecision', 'If p < 1 or p > 100, throw a RangeError exception', '5'],
+    [262, 'sec-number.prototype.valueof', 'Return ? ThisNumberValue (this value)', '1'],
+    [262, 'sec-timeclip', 'If abs (ℝ (time)) > 8.64 × 10', '2'],
+    [262, 'sec-timeclip', 'Return 𝔽 (! ToIntegerOrInfinity (time))', '3'],
+    [402, 'sup-array.prototype.tolocalestring', 'If nextElement is not undefined or null, then', '6.c'],
     [402, 'sup-String.prototype.localeCompare', 'Construct (%Intl.Collator%', '4'],
     [402, 'sup-String.prototype.localeCompare', 'Return CompareStrings', '5'],
     [402, 'sec-transform-case', 'Let requestedLocale be requestedLocales [0]', '2.a'],
@@ -557,7 +671,7 @@ console.log(Date.UTC(2027, 1, 1) / 864e5, Date.UTC(2026, 13, 31) / 864e5, Date.U
     [402, 'sec-tointlmathematicalvalue', 'Let str be Number::toString (x, 10)', '4.c'],
   ];
   const wrong = steps.filter(([k, id, needle, s]) => at(k, id, needle).join() !== s).map(([k, id, needle, s]) => `${num(k, id)} «${needle.slice(0, 40)}» ${JSON.stringify(at(k, id, needle))}≠${s}`);
-  check(wrong.length === 0, `ECMA-262 and ECMA-402: ${steps.length} step numbers the lecture, its schemes and its table name (6.1.6.1.20, 21.1.1.1, 21.1.3.2, 21.1.3.3, 21.1.3.5, 21.1.3.6, 21.1.3.7.1, 21.2.1.1, 21.2.1.1.1, 21.3.2.19, 21.3.2.33, 21.3.2.34, 21.4.1.26, 21.4.1.28, 21.4.2.1, 21.4.4.36; 16.5.16, 20.1.1, 20.1.2.1, 20.2.1, 20.3.1, 20.4.1–20.4.3, 20.5.1): ${wrong.join('; ') || 'all right'}`);
+  check(wrong.length === 0, `ECMA-262 and ECMA-402: ${steps.length} step numbers the lecture, its schemes, its table, the tables of the notes and their homework 2 name (6.1.6.1.20, 21.1.1.1, 21.1.3.2, 21.1.3.3, 21.1.3.5, 21.1.3.6, 21.1.3.7, 21.1.3.7.1, 21.2.1.1, 21.2.1.1.1, 21.3.2.19, 21.3.2.33, 21.3.2.34, 21.4.1.26, 21.4.1.28, 21.4.1.31, 21.4.2.1, 21.4.4.36; 16.5.16, 20.1.1, 20.1.2.1, 20.2.1, 20.3.1, 20.4.1–20.4.3, 20.5.1): ${wrong.join('; ') || 'all right'}`);
   // … and it does name them: the sentences with the numbers, one by one
   const named30 = ['Шаг 5 ищет целые n, k и s', 'Без степени пишут при n от −5 до 21 (шаг 6)', '-0 — «0» (шаг 2).', 'шаг 4 — RangeError вне 2…36, даже у NaN.',
     'из двух — большее (шаг 11.a). Знак снят раньше (шаг 9)', 'От 1e21 toFixed отдаёт обычную запись (шаг 10).', 'переходит на степень при e меньше −6 или не меньше p (шаг 10.c)',
@@ -574,9 +688,11 @@ console.log(Date.UTC(2027, 1, 1) / 864e5, Date.UTC(2026, 13, 31) / 864e5, Date.U
     [262, 'sec-number.prototype.tofixed', '21.1.3.3'], [262, 'sec-thisnumbervalue', '21.1.3.7.1'], [262, 'sec-numbertobigint', '21.2.1.1.1'], [262, 'sec-math.sumprecise', '21.3.2.34'],
     [262, 'sec-date.prototype.toisostring', '21.4.4.36'], [262, 'sec-date', '21.4.2.1'], [262, 'sec-numeric-types-number-tostring', '6.1.6.1.20'], [402, 'sup-String.prototype.localeCompare', '20.1.1'],
     [402, 'sec-transform-case', '20.1.2.1'], [402, 'sup-number.prototype.tolocalestring', '20.2.1'], [402, 'sup-bigint.prototype.tolocalestring', '20.3.1'], [402, 'sup-date.prototype.tolocalestring', '20.4.1'],
-    [402, 'sup-date.prototype.tolocaledatestring', '20.4.2'], [402, 'sup-date.prototype.tolocaletimestring', '20.4.3'], [402, 'sup-array.prototype.tolocalestring', '20.5.1'], [402, 'sec-tointlmathematicalvalue', '16.5.16']];
+    [402, 'sup-date.prototype.tolocaledatestring', '20.4.2'], [402, 'sup-date.prototype.tolocaletimestring', '20.4.3'], [402, 'sup-array.prototype.tolocalestring', '20.5.1'], [402, 'sec-tointlmathematicalvalue', '16.5.16'],
+    [262, 'sec-number.prototype.toprecision', '21.1.3.5'], [262, 'sec-number.prototype.valueof', '21.1.3.7'], [262, 'sec-time-values-and-time-range', '21.4.1.1'], [262, 'sec-timeclip', '21.4.1.31'],
+    [262, 'sec-makeday', '21.4.1.28'], [262, 'sec-utc-t', '21.4.1.26'], [262, 'sec-date.parse', '21.4.3.2'], [262, 'sec-date-time-string-format', '21.4.1.32']];
   const wrongNums = nums.filter(([k, id, s]) => num(k, id) !== s).map(([k, id, s]) => `${id}: ${num(k, id)}≠${s}`);
-  check(wrongNums.length === 0, `ECMA-262 and ECMA-402: ${nums.length} section numbers named without links (the text, the tables, the schemes): ${wrongNums.join('; ') || 'all right'}`);
+  check(wrongNums.length === 0, `ECMA-262 and ECMA-402: ${nums.length} section numbers named without links (the text and tables of the lecture and the notes, the schemes): ${wrongNums.join('; ') || 'all right'}`);
 
   // the texts the lecture retells
   {

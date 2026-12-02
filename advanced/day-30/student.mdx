@@ -1,0 +1,108 @@
+---
+title: День 30 — конспект
+css: |
+  h1 { border-bottom-color: #0891b2; }
+  h2 { color: #4f46e5; background: #ecfeff; border-left-color: #0891b2; }
+---
+
+# День 30. Числа и даты по спецификации, функции, зависящие от локали
+
+<Subtitle>Выжимка лекции: запись и округление чисел, дата из частей, функции, зависящие от локали.</Subtitle>
+
+## Главное
+
+<Definition>
+Число печатается самой короткой записью, которая читается назад; `toFixed` округляет двоичное значение, `toLocaleString` —
+запись. Дата — целое число миллисекунд, из частей его собирают MakeDay и TimeClip. `localeCompare` и `toLocaleString` чисел
+и дат при каждом вызове создают новый объект `Intl`.
+</Definition>
+
+## Числа: запись и три округления
+
+Блоки конспекта — это `main.js` в папке дня 22, как в лекции.
+
+```js
+console.log(String(0.1 + 0.2) + " " + (0.3).toFixed(20) + " " + String(1e21) + " " + (0.000001).toString() + " " + (1e-7).toString());   // 0.30000000000000004 0.29999999999999998890 1e+21 0.000001 1e-7 — самая короткая запись; степень — при n меньше −5 или больше 21
+console.log((1.005).toFixed(2) + " " + (1.005).toLocaleString("en", { maximumFractionDigits: 2 }) + " " + Math.round(1.005 * 100) / 100 + " " + (2.5).toFixed(0) + " " + Math.round(-2.5));   // 1.00 1.01 1 3 -2 — toFixed берёт двоичное значение, toLocaleString — запись; ничья: toFixed — от нуля, round — к +∞
+console.log(Math.sumPrecise([0.1, 0.2, 0.3]) + " " + [0.1, 0.2, 0.3].reduce((a, b) => a + b, 0) + " " + Object.is(Math.sumPrecise([]), -0));   // 0.6 0.6000000000000001 true — одно округление в конце; пустая сумма — −0
+```
+
+| Что | Шаги | Коротко |
+| --- | --- | --- |
+| запись | 6.1.6.1.20: 2, 5, 6 | −0 — «0»; самая короткая запись; без степени при n от −5 до 21 |
+| `toFixed` | 21.1.3.3: 4–5, 9, 10, 11.a | f от 0 до 100; знак снят; от 1e21 — как `String`; ничья — большее n |
+| `toPrecision` | 21.1.3.5: 4, 5, 10.c | `NaN` — раньше аргумента; p от 1 до 100; степень при e меньше −6 или не меньше p |
+| `sumPrecise` | 21.3.2.34: 7.b.ii, 7.b.iv.4.b, 11, 12 | не число — TypeError; сумма точная; пустая — −0; одно округление |
+
+<Remember>
+«The output of toFixed may be more precise than toString for some values» (21.1.3.3, примечание 2). Для денег выбирайте
+один путь. У 23 функций `Math`, от `acos` до `tanh`, текст требует только граничные случаи — MDN: «Many Math functions
+have a precision that's implementation-dependent»; `sqrt` среди них нет.
+</Remember>
+
+## Даты: момент и части
+
+```js
+console.log(new Date(8.64e15).toISOString() + " " + new Date(8.64e15 + 1).getTime() + " " + new Date(1.9).getTime() + " " + Date.parse("2016-12-31T23:59:60Z"));   // +275760-09-13T00:00:00.000Z NaN 1 NaN — момент — целые миллисекунды в пределах ±8.64e15; в строке секунды 60 нет
+console.log(new Date(Date.UTC(2026, 13, 31)).toISOString().slice(0, 10) + " " + new Date(Date.UTC(2026, 1, 30)).toISOString().slice(0, 10) + " " + new Date(1981, 3, 1).getHours());   // 2027-03-03 2026-03-02 1 — MakeDay переносит месяц и день; пропущенная полночь стала часом ночи
+console.log(new Date(2026, 11, 25).toLocaleString("ru") + " " + new Date(new Date(2026, 11, 25).toLocaleString("ru")) + " " + new Date("2026-02-31").toISOString().slice(0, 10));   // 25.12.2026, 00:00:00 Invalid Date 2026-03-03 — toLocaleString("ru") назад не читается; «31 февраля» — третье марта
+```
+
+| Что | Шаги | Коротко |
+| --- | --- | --- |
+| момент | 21.4.1.1; 21.4.1.31: 2, 3 | целые миллисекунды от 1970 года UTC или `NaN`; TimeClip режет дробь и всё за ±8.64e15 |
+| из частей | 21.4.2.1: 5.b–5.k; 21.4.1.28: 8 | ToNumber, MakeFullYear (0…99 — 1900-е), MakeDay, MakeTime, MakeDate, UTC(t), TimeClip |
+| местное время | 21.4.1.26: 4.c–4.d | двойное — первое, пропущенное — по смещению до перехода |
+| строка | 21.4.3.2; 21.4.1.32 | сначала формат, потом — реализация; день — от 01 до 31, секунды — до 59 |
+
+<Remember>
+«Time values do not account for UTC leap seconds». Сеттер `setFullYear` годы 0…99 в 1900-е не переводит. Назад Chrome
+надёжно читает только `toISOString`: `toUTCString` — с года 100, `toString` в Ашхабаде — с 1924-го.
+</Remember>
+
+## Функции, зависящие от локали
+
+```js
+console.log(new Date(NaN).toLocaleString("bad_tag") + " | " + (12345678901234567890n).toLocaleString("en") + " | " + [1.5, 2.5].toLocaleString("ru"));   // Invalid Date | 12,345,678,901,234,567,890 | 1,5,2,5 — NaN проверяют раньше локали; у BigInt все цифры; разделитель массива — запятая
+console.log("I".toLocaleLowerCase("tr") + " " + "I".toLocaleLowerCase(["xx", "tr"]) + " " + "i".toLocaleUpperCase("tk") + " " + new Intl.Collator(["xx", "tr"]).resolvedOptions().locale);   // ı i I tr — регистр берёт только первую локаль, Collator — первую из тех, что знает; у tk обычная пара
+const o = { style: "currency", currency: "TMT" }, nf = new Intl.NumberFormat("ru", o), data = Array.from({ length: 2000 }, (_, i) => i * 1.5);
+const time = (f) => { const t = performance.now(); f(); return performance.now() - t; };
+console.log(data.every((x) => x.toLocaleString("ru", o) === nf.format(x)) + " " + (time(() => data.map((x) => x.toLocaleString("ru", o))) > 3 * time(() => data.map((x) => nf.format(x)))));   // true true — строки те же, но цикл toLocaleString в разы медленнее
+```
+
+| Что | Шаги | Коротко |
+| --- | --- | --- |
+| `localeCompare`, `toLocaleString` | 20.1.1: 4–5; 20.2.1, 20.3.1: 2 | каждый вызов — новый Collator или NumberFormat |
+| даты | 20.4.1–20.4.3: 4, 5 | `NaN` — «Invalid Date» раньше локали, затем новый DateTimeFormat |
+| регистр | 20.1.2.1: 2.a, 6 | только первая локаль; нет своих правил — `und` |
+| массив | 20.5.1: 3, 6.c | разделитель — дело реализации; `null` и `undefined` — пустые места |
+
+<Remember>
+MDN: «it is better to create an Intl.NumberFormat object and use its format() method» — в цикле держите один
+форматировщик. Свои правила регистра в Chrome — у tr, az, lt и el. Список для людей — `ListFormat`.
+</Remember>
+
+<Homework>
+1. Не запуская, назовите вывод: `(0.125).toFixed(2)`; `(2.675).toFixed(2)`; `(123.456).toPrecision(2)`;
+   `new Date(Date.UTC(2026, 1, 30)).toISOString().slice(0, 10)`; `"i".toLocaleUpperCase(["xx", "tr"])`. Объясните и
+   проверьте.
+2. Почему каждая строка бросает и на каком шаге: `(1).toPrecision(0)`; `Number.prototype.valueOf.call("1")`;
+   `Math.sumPrecise([1n])`; `Date.prototype.toISOString.call({})`;
+   `new Date(2026, 0).toLocaleTimeString("ru", { dateStyle: "short" })`?
+3. Напишите `money(x)`: строка с двумя цифрами после точки, округление — как у записи числа, один `Intl.NumberFormat`
+   на все вызовы. Проверьте `1.005`, `2.675`, `8.345`, `-1.005` и `0.5`: «1.01», «2.68», «8.35», «-1.01», «0.50». Где
+   разошёлся `toFixed(2)` и почему `8.345` он округлил так же?
+4. Напишите `titleCase(text, lang)`: первая буква слова — `toLocaleUpperCase(lang)`, остальные —
+   `toLocaleLowerCase(lang)`. Проверьте «istanbul IŞIK» с `"tr"` и `"en"` («İstanbul Işık» и «Istanbul Işik») и
+   «salam DÜNÝÄ» с `"tk"` («Salam Dünýä»). Что выйдет с `["xx", "tr"]` и почему?
+</Homework>
+
+<Sources>
+По материалам [MDN Web Docs](https://developer.mozilla.org/en-US/docs/Web/JavaScript/Reference/Global_Objects/Number/toString)
+(Number.prototype.toString(), Number.prototype.toLocaleString(), Math, Math.sumPrecise(), Date.parse(),
+Array.prototype.toLocaleString(), авторы — Mozilla Contributors),
+лицензия [CC BY-SA 2.5](https://creativecommons.org/licenses/by-sa/2.5/); главный источник дня — спецификации
+[ECMA-262 2026](https://tc39.es/ecma262/2026/) и [ECMA-402 2026](https://tc39.es/ecma402/2026/).
+Эта страница — [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/),
+условия целиком в [LICENSE](../../LICENSE).
+</Sources>

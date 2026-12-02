@@ -32,7 +32,13 @@
 // 1 — five outputs to predict; 2 — five errors with the texts of Chrome and their steps; 3 — the reference money(x)
 // against toFixed(2); 4 — the reference titleCase(text, lang) in three languages and with ["xx", "tr"]; their English
 // quotes (three of the specifications and two of MDN in their places), what they retell, the 12 rows of their tables, the
-// steps and numbers those rows name, and the footer.
+// steps and numbers those rows name, and the footer. The tasks: the 3 blocks to predict print what EXPECT says; every
+// line of the 6 examples holds with the reference solutions (SOLUTIONS, an awaited check) and every wrong solution of WRONG
+// fails at least one line of its example; the experiments of the criteria — real ties, n of the written form, the order
+// of hypot, 31 February, the 45 powers of two that toPrecision writes with one digit more than String, the 31st lost
+// month by month, the year 48 of the constructor, «-0» and || 0, the cost of localeCompare, the Turkish I, makeDay against
+// Date.UTC on 20 000 sets and at both edges, toLocaleString("ru") read back for 2000 dates, the repeated 23:30 of 1981 and
+// the year 50; their quote of 21.4.1.28 in its place, the conditions and criteria, the minutes, the link and the footer.
 // MDN is read from tools/.cache/mdn-day-30 — the 10 pages the lecture quotes or retells, at one commit of mdn/content
 // (01.12.2026, the hash is in its file COMMIT); the plan of the day has no MDN pages. To get the pages again:
 // https://raw.githubusercontent.com/mdn/content/<COMMIT>/files/en-us/web/javascript/<path>/index.md
@@ -50,6 +56,117 @@ const SPEC262 = path.join(ROOT, 'tools/.cache/ecma262-2026.html');
 const SPEC402 = path.join(ROOT, 'tools/.cache/ecma402-2026.html');
 const ORIGIN = 'http://127.0.0.1:5594';
 const quiet = process.argv.includes('--quiet');
+// a block of the tasks without an example: its output by "tasks #index" (js blocks of the page); the tasks ask to predict
+// these (Chrome, Russian context, Ashgabat)
+const EXPECT = {
+  'tasks #0': ['0.30000000000000004 0.69999999999999995559 0.00000123 1.1805916207174113e+21', '1 2 -1 -0 1.3 1.4 1.5'],
+  'tasks #1': ['-Infinity 0 5 Infinity 1 -0', '1 0 -0 0 TypeError TypeError'],
+  'tasks #2': ['2026-02-01 2027-01-01 2028-02-29 2027-03-01 1900-01-01 0100-01-01', '2 3 1 31 -300'],
+};
+// reference solutions of the tasks: every "expression;   // value" line of an example must give the comment; the check is
+// awaited, so a line may await too
+const SOLUTIONS = {
+  sigDigits: `function sigDigits(x) {
+  for (let p = 1; p <= 100; p++) if (Number(x.toPrecision(p)) === x) return p;
+}`,
+  addMonths: `function addMonths(date, n) {
+  const r = new Date(date);
+  r.setDate(1);
+  r.setMonth(r.getMonth() + n);
+  const end = new Date(r);
+  end.setMonth(end.getMonth() + 1, 0);
+  r.setDate(Math.min(date.getDate(), end.getDate()));
+  return r;
+}`,
+  total: `const formats = new Map();
+function total(values, lang) {
+  if (!formats.has(lang)) formats.set(lang, new Intl.NumberFormat(lang, { maximumFractionDigits: 2 }));
+  return formats.get(lang).format(Math.sumPrecise(values.map(Number)) + 0);
+}`,
+  sortNames: `function sortNames(names, lang) {
+  const c = new Intl.Collator(lang, { numeric: true });
+  return names.toSorted(c.compare);
+}`,
+  makeDay: `function makeDay(year, month, date) {
+  if (![year, month, date].every(Number.isFinite)) return NaN;
+  const y = Math.trunc(year), m = Math.trunc(month), dt = Math.trunc(date);
+  const ym = y + Math.floor(m / 12), mn = ((m % 12) + 12) % 12;
+  const leap = (ym % 4 === 0 && ym % 100 !== 0) || ym % 400 === 0;
+  const before = [0, 31, 59, 90, 120, 151, 181, 212, 243, 273, 304, 334][mn] + (leap && mn > 1 ? 1 : 0);
+  const first = 365 * (ym - 1970) + Math.floor((ym - 1969) / 4) - Math.floor((ym - 1901) / 100) + Math.floor((ym - 1601) / 400) + before;
+  if (Math.abs(first) > 1e8) return NaN;
+  return first + dt - 1 + 0;
+}`,
+  parseRu: String.raw`function parseRu(text) {
+  const m = /^(\d{2})\.(\d{2})\.(\d{4}), (\d{2}):(\d{2}):(\d{2})$/.exec(text);
+  if (!m) return new Date(NaN);
+  const [d, mo, y, h, mi, s] = m.slice(1).map(Number);
+  const r = new Date(2000, 0, 1, h, mi, s);
+  r.setFullYear(y, mo - 1, d);
+  const same = r.getFullYear() === y && r.getMonth() === mo - 1 && r.getDate() === d && r.getHours() === h && r.getMinutes() === mi && r.getSeconds() === s;
+  return same ? r : new Date(NaN);
+}`,
+};
+// wrong solutions: [the function, what is wrong, a piece of the reference solution, what stands there instead]; each must
+// fail at least one line of the example
+const WRONG = [
+  ['sigDigits', 'p from 0', 'let p = 1', 'let p = 0'],
+  ['sigDigits', 'the strings are compared', 'Number(x.toPrecision(p)) === x', 'x.toPrecision(p) === String(x)'],
+  ['sigDigits', 'toFixed instead of toPrecision', 'x.toPrecision(p)', 'x.toFixed(p)'],
+  ['sigDigits', 'one digit less', 'return p;', 'return p - 1;'],
+  ['sigDigits', 'stops at 16', 'p <= 100', 'p <= 16'],
+  ['sigDigits', 'parseInt', 'Number(x.toPrecision(p))', 'parseInt(x.toPrecision(p))'],
+  ['addMonths', 'no last day', 'r.setDate(Math.min(date.getDate(), end.getDate()));', 'r.setDate(date.getDate());'],
+  ['addMonths', 'the month is changed on the old day', '  r.setDate(1);\n', ''],
+  ['addMonths', 'the date itself is changed', 'const r = new Date(date);', 'const r = date;'],
+  ['addMonths', 'the constructor with the year', 'const r = new Date(date);\n  r.setDate(1);\n  r.setMonth(r.getMonth() + n);', 'const r = new Date(date.getFullYear(), date.getMonth() + n, 1, date.getHours(), date.getMinutes());'],
+  ['addMonths', 'the time is lost', 'const r = new Date(date);', 'const r = new Date(date.toDateString());'],
+  ['addMonths', 'the end of the old month', 'end.setMonth(end.getMonth() + 1, 0);', 'end.setMonth(date.getMonth() + 1, 0);'],
+  ['addMonths', 'never more than 28', 'Math.min(date.getDate(), end.getDate())', 'Math.min(date.getDate(), 28)'],
+  ['total', 'reduce instead of sumPrecise', 'Math.sumPrecise(values.map(Number))', 'values.map(Number).reduce((a, b) => a + b, 0)'],
+  ['total', 'the -0 is kept', ' + 0);', ');'],
+  ['total', '|| 0 instead of + 0', ' + 0);', ' || 0);'],
+  ['total', 'the strings are not converted', 'values.map(Number)', 'values'],
+  ['total', 'parseFloat', 'values.map(Number)', 'values.map((v) => parseFloat(v))'],
+  ['total', 'toFixed(2)', 'formats.get(lang).format(Math.sumPrecise(values.map(Number)) + 0)', '(Math.sumPrecise(values.map(Number)) + 0).toFixed(2)'],
+  ['total', 'three digits after the point', '{ maximumFractionDigits: 2 }', '{}'],
+  ['total', 'one formatter for every language', 'if (!formats.has(lang))', 'if (!formats.size)'],
+  ['sortNames', 'no numeric', '{ numeric: true }', '{}'],
+  ['sortNames', 'sort changes the array', 'names.toSorted(', 'names.sort('],
+  ['sortNames', 'the language is not passed', 'new Intl.Collator(lang,', 'new Intl.Collator(undefined,'],
+  ['sortNames', 'the order of code units', 'names.toSorted(c.compare)', 'names.toSorted()'],
+  ['sortNames', 'base sensitivity', '{ numeric: true }', '{ numeric: true, sensitivity: "base" }'],
+  ['makeDay', 'no check of finiteness', '  if (![year, month, date].every(Number.isFinite)) return NaN;\n', ''],
+  ['makeDay', 'the month is cut, not floored', 'Math.floor(m / 12)', 'Math.trunc(m / 12)'],
+  ['makeDay', 'a negative index of the month', '((m % 12) + 12) % 12', 'm % 12'],
+  ['makeDay', 'no check of the range', '  if (Math.abs(first) > 1e8) return NaN;\n', ''],
+  ['makeDay', 'the range of the result', 'if (Math.abs(first) > 1e8) return NaN;\n  return first + dt - 1 + 0;', 'const r = first + dt - 1 + 0;\n  return Math.abs(r) > 1e8 ? NaN : r;'],
+  ['makeDay', 'the date is rounded', 'dt = Math.trunc(date)', 'dt = Math.round(date)'],
+  ['makeDay', 'no leap day', '(leap && mn > 1 ? 1 : 0)', '0'],
+  ['makeDay', 'Date.UTC inside', 'if (Math.abs(first) > 1e8) return NaN;\n  return first + dt - 1 + 0;', 'return Date.UTC(year, month, date) / 864e5;'],
+  ['parseRu', 'Date.parse', '  const m = /^', '  return new Date(Date.parse(text));\n  const m = /^'],
+  ['parseRu', 'the parts are not checked', 'return same ? r : new Date(NaN);', 'return r;'],
+  ['parseRu', 'the constructor with the year', 'const r = new Date(2000, 0, 1, h, mi, s);\n  r.setFullYear(y, mo - 1, d);', 'const r = new Date(y, mo - 1, d, h, mi, s);'],
+  ['parseRu', 'the hours are not checked', ' && r.getHours() === h', ''],
+  ['parseRu', 'the month from 1', 'r.setFullYear(y, mo - 1, d);', 'r.setFullYear(y, mo, d);'],
+  ['parseRu', 'UTC instead of local time', 'const r = new Date(2000, 0, 1, h, mi, s);\n  r.setFullYear(y, mo - 1, d);', 'const r = new Date(Date.UTC(2000, 0, 1, h, mi, s));\n  r.setUTCFullYear(y, mo - 1, d);'],
+  ['parseRu', 'a day of one digit', '(\\d{2})\\.(\\d{2})\\.', '(\\d{1,2})\\.(\\d{2})\\.'],
+];
+const checkable = (code, wrong) => {
+  const sol = { ...SOLUTIONS, ...wrong };
+  const names = Object.keys(sol).filter((n) => code.includes(`${n}(`));
+  const lines = code.split('\n').map((line) => {
+    const m = line.match(/^(\s*)(?!const |let )(\S.*?);\s*\/\/\s*(.+?)(?:\s+—.*)?$/);
+    return m ? `${m[1]}await __check(${JSON.stringify(m[2])}, async () => (${m[2]}), ${JSON.stringify(m[3])});` : line;
+  });
+  return `async function __check(text, fn, want) {
+  let got; try { got = JSON.stringify(await fn()); } catch (e) { got = "THROW " + e.name; }
+  const exp = JSON.stringify((0, eval)("(" + want + ")"));
+  console.log((got === exp ? "EX-OK " : "EX-BAD ") + text + " = " + got + (got === exp ? "" : ", comment: " + want));
+}
+${names.map((n) => sol[n]).join('\n')}
+${lines.join('\n')}`;
+};
 
 const LF = String.fromCharCode(10);
 const q = (s) => (s.includes("'") ? JSON.stringify(s) : `'${s}'`);
@@ -259,6 +376,9 @@ for (let k = 0; k < 3; k++) console.log([best(() => data.map((x) => x.toLocaleSt
   await src.goto(builtSite.urlOfFile(path.join(DAY, 'student.html')));
   const notesBlocks = await src.evaluate(() => [...document.querySelectorAll('pre.code')].map((pre) => ({ js: pre.matches('.js'), file: pre.dataset.file || null, code: pre.textContent })));
   const notesText = await src.evaluate(() => document.querySelector('.container').innerText);
+  await src.goto(builtSite.urlOfFile(path.join(DAY, 'tasks.html')));
+  const taskBlocks = await src.evaluate(() => [...document.querySelectorAll('pre.code.js')].map((pre) => ({ code: pre.textContent, file: pre.dataset.file || null, example: !!pre.closest('.example'), box: !!(pre.nextElementSibling && pre.nextElementSibling.matches('.result-box')) })));
+  const tasksText = await src.evaluate(() => document.querySelector('.container').innerText);
   await ctx0.close();
   // the whole page as text without tags: the answers of the self-check are hidden and have no innerText
   const lectureFlat = flat(builtSite.htmlOfFile(path.join(DAY, 'lecture.html'))).replace(/ :/g, ':');
@@ -498,6 +618,80 @@ console.log([run(() => (1).toPrecision(0)), run(() => Number.prototype.valueOf.c
     `student homework 4: the reference titleCase — Turkish rules with "tr" only, the ordinary pair with "en" and "tk", ["xx", "tr"] is und ${JSON.stringify(hw4)}`);
     homework.push(hw1, hw2, hw3, hw4, HW3, hw4code);
   }
+
+  // the tasks: the blocks to predict print what EXPECT says; every line of an example holds with the reference solution,
+  // every wrong solution fails at least one line
+  const taskOutputs = [];
+  {
+    check(taskBlocks.length === 9 && taskBlocks.filter((x) => x.example).length === 6 && taskBlocks.every((x) => !x.file && !x.box)
+      && tasksText.includes('Код пишем в папке дня 22: блок — это main.js.'),
+    `tasks: 9 js blocks — 6 examples, 3 to predict; no files, no result-box; the folder of day 22 (${taskBlocks.length})`);
+    for (const [i, blk] of taskBlocks.entries()) {
+      const code = blk.example ? checkable(blk.code) : blk.code;
+      const want = blk.example ? null : EXPECT[`tasks #${i}`];
+      const out = await runFolder(b, page(code), { lines: want ? want.length : (code.match(/await __check\(/g) || []).length });
+      if (!quiet) { console.log(`\n--- tasks #${i}${blk.example ? ' (example)' : ''}: ${blk.code.split(LF)[0].slice(0, 70)}`); for (const l of out) console.log(`    > ${l}`); }
+      if (blk.example) {
+        for (const l of out.filter((x) => x.startsWith('EX-'))) check(l.startsWith('EX-OK'), `tasks #${i} example: ${l.slice(l.indexOf(' ') + 1)}`);
+        check(out.length > 0 && out.every((l) => l.startsWith('EX-')) && out.length === (code.match(/await __check\(/g) || []).length, `tasks #${i} example runs with the reference solution: ${out.length} lines`);
+      } else { check(!!want && same(out, want), `tasks #${i} ${blk.code.split(LF)[0].slice(0, 60)}: ${JSON.stringify(out)}`); taskOutputs.push(...out); }
+    }
+    const counts = taskBlocks.filter((x) => x.example).map((x) => (checkable(x.code).match(/await __check\(/g) || []).length);
+    check(same(counts, [7, 8, 7, 5, 9, 6]), `tasks: the examples have 7, 8, 7, 5, 9 and 6 lines ${JSON.stringify(counts)}`);
+    for (const [name, what, from, to] of WRONG) {
+      const blk = taskBlocks.find((x) => x.example && x.code.includes(`${name}(`));
+      const ok = !!blk && SOLUTIONS[name].split(from).length === 2;
+      const out = ok ? await runFolder(b, page(checkable(blk.code, { [name]: SOLUTIONS[name].replace(from, () => to) })), { lines: (checkable(blk.code).match(/await __check\(/g) || []).length, ms: 3000 }) : [];
+      const failed = out.filter((l) => l.startsWith('EX-BAD') || l.startsWith('Uncaught')).length;
+      check(ok && failed > 0, `tasks, wrong solution of ${name} — ${what}: the example rejects it (${ok ? `${failed} lines` : 'the piece is not in the reference solution'})`);
+    }
+  }
+
+  // the tasks: the experiments of the criteria
+  {
+    const t1 = await one('console.log((0.5).toFixed(20), (1.25).toFixed(20), (1.45).toFixed(20), String(1.45), (123e-8).toExponential(), (2 ** 70).toExponential());');
+    check(t1 === '0.50000000000000000000 1.25000000000000000000 1.44999999999999995559 1.45 1.23e-6 1.1805916207174113e+21',
+      `task 1: 0.5 and 1.25 are exact, so their ties are real; 1.45 is below its written form; 123e-8 has n = −5, 2 ** 70 n = 22 ${JSON.stringify(t1)}`);
+    const t2 = await one('console.log(Math.hypot(NaN, Infinity), 1e20 + 1 === 1e20, Object.is(Math.sumPrecise([-0]), -0), Object.is(Math.sumPrecise([-0, 0]), 0));');
+    check(t2 === 'Infinity true true true', `task 2: infinity wins in any order; 1e20 + 1 is 1e20; the sum of -0 alone is -0, with +0 it is +0 ${JSON.stringify(t2)}`);
+    const t3 = await one('console.log(Date.UTC(2026, 1, 31) === Date.UTC(2026, 2, 3), (new Date(2026, 0).getTime() - Date.UTC(2026, 0)) / 6e4, Date.UTC(99, 0) === Date.UTC(1999, 0), new Date(Date.UTC(100, 0)).getUTCFullYear());');
+    check(t3 === 'true -300 true 100', `task 3: 31 February is 3 March; the offset is (t − LocalTime(t)) / 60000 = −300; 99 is 1999, 100 stays ${JSON.stringify(t3)}`);
+    const t4 = await one(`${SOLUTIONS.sigDigits}
+const digits = (s) => s.replace(/e.*$/, "").replace(/[-.]/g, "").replace(/^0+/, "").replace(/0+$/, "").length || 1;
+const pow = []; let most = 0; for (let e = -1074; e <= 1023; e++) { const x = 2 ** e; most = Math.max(most, sigDigits(x)); if (sigDigits(x) !== digits(String(x))) pow.push(e); }
+let seed = 7; const rnd = (k) => { seed = (seed * 1103515245 + 12345) % 2147483648; return Math.floor(seed / 65536) % k; };
+let off = 0; for (let i = 0; i < 20000; i++) { const v = new DataView(new ArrayBuffer(8)); v.setUint32(0, ((rnd(32768) << 16) | (rnd(32768) << 1)) & 0x7fefffff); v.setUint32(4, ((rnd(32768) << 17) | rnd(32768)) >>> 0); const x = v.getFloat64(0); if (!(x > 0)) continue; most = Math.max(most, sigDigits(x)); if (sigDigits(x) !== digits(String(x))) off++; }
+const x = 2 ** -97, step = (d) => { const v = new DataView(new ArrayBuffer(8)); v.setFloat64(0, x); v.setBigUint64(0, v.getBigUint64(0) + d); return v.getFloat64(0); };
+console.log(pow.length, pow.includes(-97), off, most, Number("6.310887241768094e-30") !== x, Number("6.310887241768095e-30") === x, (x - step(-1n)) / (step(1n) - x));`);
+    check(t4 === '45 true 0 17 true true 0.5', `task 4: of all powers of two 45 (−97 among them) need one digit more by toPrecision than String has, of 20 000 random numbers none; never more than 17; the lower neighbour of 2 ** -97 is twice as near ${JSON.stringify(t4)}`);
+    const t5 = await one(`${SOLUTIONS.addMonths}
+const day = (x) => x.toLocaleDateString("ru"), jan = new Date(2026, 0, 31);
+console.log(day(addMonths(addMonths(jan, 1), 1)), day(addMonths(jan, 2)), new Date(48, 1, 29).getFullYear());`);
+    check(t5 === '28.03.2026 31.03.2026 1948', `task 5: month by month the 31st is lost, counted from the first date it stays; the constructor makes 48 the year 1948 ${JSON.stringify(t5)}`);
+    const t6 = await one('console.log([1e20, 1, -1e20].reduce((a, b) => a + b, 0), new Intl.NumberFormat("en").format(Math.sumPrecise([])), (Math.sumPrecise([Number("1,5")]) || 0), String(0.125 + 0.25), new Intl.NumberFormat("en").format(Math.sumPrecise([]) + 0));');
+    check(t6 === '0 -0 0 0.375 0', `task 6: reduce loses the 1; the empty sum prints «-0», + 0 makes it «0»; || 0 turns NaN into 0; the sum is written 0.375 ${JSON.stringify(t6)}`);
+    const t7 = await one(`${SOLUTIONS.sortNames}
+const words = Array.from({ length: 2000 }, (_, i) => "Ученик " + ((i * 7919) % 2000));
+const best = (f) => Math.min(...Array.from({ length: 5 }, () => { const t = performance.now(); f(); return performance.now() - t; }));
+const ratio = best(() => words.toSorted((a, b) => a.localeCompare(b, "ru", { numeric: true }))) / best(() => sortNames(words, "ru"));
+console.log(ratio > 5, JSON.stringify(["Ученик 10", "ученик 2", "Ученик 1"].toSorted()), "I".localeCompare("ı", "tr", { sensitivity: "base" }), "İ".localeCompare("i", "tr", { sensitivity: "base" }), "I".localeCompare("i", "tr", { sensitivity: "base" }) !== 0);`, { ms: 60000 });
+    check(t7 === 'true ["Ученик 1","Ученик 10","ученик 2"] 0 0 true', `task 7: localeCompare with the same options is over 5 times slower; code units put «Ученик 10» before «ученик 2»; in Turkish I goes with ı, İ with i ${JSON.stringify(t7)}`);
+    const t8 = await one(`${SOLUTIONS.makeDay}
+let seed = 3; const rnd = (k) => { seed = (seed * 1103515245 + 12345) % 2147483648; return Math.floor(seed / 65536) % k; };
+const clip = (w) => (Number.isNaN(w) || Math.abs(w * 864e5) > 8.64e15 ? NaN : w * 864e5);
+let bad = 0, n = 0; for (let i = 0; i < 20000; i++) { let y = rnd(6000) - 2000 + (rnd(8) ? 0 : rnd(2) ? 273000 : -273000); if (y >= 0 && y <= 99) y += 100; const a = [y, rnd(400) - 200 + (rnd(3) ? 0 : 0.6), rnd(2000) - 1000 + (rnd(3) ? 0 : -0.4)]; n++; if (!Object.is(Date.UTC(...a), clip(makeDay(...a)))) bad++; }
+let top = 0, low = 0; for (let d = -40; d <= 40; d++) { if (!Object.is(Date.UTC(275760, 9, d), clip(makeDay(275760, 9, d)))) top++; if (!Object.is(Date.UTC(-271821, 3, d), clip(makeDay(-271821, 3, d)))) low++; }
+console.log(n, bad, top > 0, low > 0, Date.UTC(-271821, 3, 1));`);
+    check(t8 === '20000 0 true true NaN', `task 8: Date.UTC and makeDay agree on 20 000 random sets (years outside 0…99); they differ at both edges, where 1 April −271821 is beyond the range ${JSON.stringify(t8)}`);
+    const t9 = await one(`${SOLUTIONS.parseRu}
+let seed = 11; const rnd = (k) => { seed = (seed * 1103515245 + 12345) % 2147483648; return Math.floor(seed / 65536) % k; };
+let ok = 0, n = 0; for (let i = 0; i < 2000; i++) { const t = new Date(2000, 0, 1).getTime() + rnd(30000) * rnd(30000) * 3500 + rnd(1000) * 1000; const v = new Date(t - (t % 1000)); n++; if (parseRu(v.toLocaleString("ru")).getTime() === v.getTime()) ok++; }
+const first = new Date(1981, 8, 30, 23, 30), second = new Date(first.getTime() + 36e5), y50 = new Date(2026, 11, 25);
+y50.setFullYear(50);
+console.log(n, ok, second.toLocaleString("ru") === first.toLocaleString("ru"), parseRu(second.toLocaleString("ru")).getTime() === first.getTime(), y50.toLocaleString("ru"), new Date(1981, 3, 1, 0, 30).getHours());`);
+    check(t9 === '2000 2000 true true 25.12.50, 00:00:00 1', `task 9: 2000 random dates of 2000–2100 read back; the second 23:30 of 30.09.1981 prints as the first and reads as the first; year 50 prints «25.12.50»; the skipped 00:30 becomes 01:30 ${JSON.stringify(t9)}`);
+    taskOutputs.push(t1, t2, t3, t5, t6, t9);
+  }
   await b.close();
 
   // ECMA-262 2026, ECMA-402 2026 and the MDN pages the lecture quotes
@@ -614,7 +808,60 @@ console.log([run(() => (1).toPrecision(0)), run(() => Number.prototype.valueOf.c
     'student: the footer names the MDN pages, ECMA-262 2026 and ECMA-402 2026; MDN is linked once; section numbers without links');
   }
 
-  // the steps the lecture, its schemes and the notes name
+  // the tasks: their quote in its place and clause, the conditions and criteria, the minutes, the link, the footer
+  {
+    const corpus = tight([flat(ch21), f(262, 'sec-numeric-types-number-tostring'), flat(ch20), ...Object.values(M), ...outputs, ...taskOutputs, ...js.map((x) => x.code), ...taskBlocks.map((x) => x.code)].join(' '));
+    const tq = [...tasksText.matchAll(/«([A-Za-z][^»]*)»/g)].map((m) => tight(m[1])).filter((x) => !/[а-яё]/i.test(x) && x.length > 3);
+    const tmissing = tq.filter((x) => !corpus.includes(x));
+    const tt = tight(tasksText);
+    const inPlace = tt.includes(tight('Шаг 8 ищет значение времени первого числа месяца, «but if this is not possible (because some argument is out of range), return NaN»; значение времени лежит в пределах ±8,64 × 1015 мс.'))
+      && hasNows(f(262, 'sec-makeday'), ['Find a finite time value t such that YearFromTime (t) is ym, MonthFromTime (t) is mn, and DateFromTime (t) is 1 𝔽; but if this is not possible (because some argument is out of range), return NaN']);
+    check(tq.length === 1 && tmissing.length === 0 && inPlace, `tasks: the one quote in Latin letters is step 8 of 21.4.1.28, in its place (not found: ${tmissing.join(' | ') || 'none'}; in place: ${inPlace})`);
+    const flatTasks = tasksText.replace(/\s+/g, ' ');
+    const asks = ['для 123e-8 и 2 ** 70 названы n и шаг 6 раздела 6.1.6.1.20', 'сказано, где ничья настоящая: у 0.5, 1.5 и 1.25 — да (21.1.3.3, шаг 11.a), у 1.45 — нет, а toLocaleString видит запись «1.45» (16.5.16, шаг 4.c).',
+      'для Math.hypot(Infinity, NaN) названы решающие шаги 21.3.2.19 и их порядок', 'для двух TypeError названы шаги 21.3.2.34', 'объяснено, почему reduce дал 0, а нули вышли разные.',
+      'для каждой даты первой строки назван шаг MakeDay (21.4.1.28) или MakeFullYear (21.4.1.30)', 'объяснено, почему setMonth(1) дал 3 марта, а смещение отрицательное (21.4.4.11, шаг 5).',
+      'Напишите sigDigits(x): наименьшее p, при котором x.toPrecision(p) читается назад как x.', 'объяснено по шагу 5 раздела 6.1.6.1.20, почему у 0.1 + 0.2 семнадцать цифр',
+      'найдено, почему у 2 ** -97 вышло 17, а у String — 16 цифр: toPrecision берёт ближайшую запись (21.1.3.5, шаг 10.a), а «6.310887241768094e-30» читается как другое число; сказано, чем особа степень двойки',
+      'сказано, почему цикл кончается не позже p = 17.', 'Напишите addMonths(date, n): та же дата через n месяцев, то же время; если такого числа в месяце нет — последний день месяца. Исходную дату не меняйте, годы 0…99 оставьте собой.',
+      'объяснено, почему setMonth(getMonth() + n) у 31 января даёт март (21.4.1.28, шаг 9) и зачем сначала ставить первое число', 'объяснено, почему new Date(year, month, day) испортит 48 год (21.4.2.1, шаг 5.i), а сеттеры — нет',
+      'сказано, что даст addMonths дважды по месяцу от 31 января и как сохранить число.',
+      'Напишите total(values, lang): значения — числа или строки из полей; сумма — через Math.sumPrecise; вывод — до двух знаков после запятой, форматировщик — один на язык. Пустой список и сумма нулей — «0», не «-0»; не число — «NaN».',
+      'объяснено, почему с reduce вторая строка дала бы «0»', 'объяснено, откуда «-0» (21.3.2.34, шаг 11), почему + 0 его убирает, а || 0 портит последнюю строку',
+      'объяснено, почему «0,38»: читается запись «0.375» (16.5.16, шаг 4.c), ничья уходит от нуля.',
+      'Напишите sortNames(names, lang): новый массив по алфавиту языка, числа внутри строк — по величине; исходный массив цел; один Intl.Collator на вызов.',
+      'замерено на 2000 строк, во сколько раз медленнее localeCompare с теми же настройками; назван шаг 20.1.1, который создаёт Collator', 'объяснено, почему в турецком «I» стоит рядом с «ı», а «İ» — с «i»',
+      'сказано, что дал бы toSorted() без функции: порядок 16-битных частей.', 'напишите makeDay(year, month, date) без Date: номер дня от 1 января 1970 года или NaN.',
+      'у каждой ветки подписан шаг 21.4.1.28: 1, 2–4, 5–7, 8, 9', 'проверено на 20 000 случайных наборов (годы вне 0…99): makeDay(…) * 864e5 и Date.UTC(…) расходятся только у краёв',
+      'объяснено, почему makeDay(-271821, 3, 20) — NaN, хотя Date.UTC даёт самое раннее значение времени: шаг 8 ищет первое апреля, а оно за краем.',
+      'Напишите parseRu(text): читает строку вида toLocaleString("ru") — «25.12.2026, 09:05:07» — и возвращает ту же дату в местном времени; строка другого вида или несуществующее время — Invalid Date. Без Date.parse: такую строку он читает как решит реализация (21.4.3.2).',
+      'проверено на 2000 случайных дат 2000–2100 годов, что parseRu(d.toLocaleString("ru")) — та же дата', 'объяснено, почему «01.04.1981, 00:30:00» — Invalid Date: такого времени в Ашхабаде не было, конструктор взял бы 01:30 (21.4.1.26, шаг 4.d)',
+      'найден момент, который функция возвращает не тем: вторые 23:30 тридцатого сентября 1981 года (шаг 4.c)', 'сказано, почему дату 50 года назад не прочитать: Chrome печатает «25.12.50, 00:00:00».',
+      'Каждое «почему» — с номером раздела и шага.', 'Открыты спецификации tc39.es/ecma262/2026 и tc39.es/ecma402/2026 и консоль Chrome.'];
+    const titles = [...fs.readFileSync(path.join(DAY, 'tasks.mdx'), 'utf8').matchAll(/<Task title="([^"]+)"[^>]*>\n<Goal>([^<]+)<\/Goal>/g)].map((m) => `${m[1]}: ${m[2]}`);
+    check(same(titles, ['1. Запись и округление: предсказывать запись и видеть настоящую ничью.', '2. Math и sumPrecise: знать граничные случаи Math и что принимает sumPrecise.',
+      '3. Дата из частей: считать дату так, как MakeDay, и не попадаться на перенос.', '4. Сколько цифр нужно: искать самую короткую запись и знать, где способ ошибается.',
+      '5. «Карточки 2.0»: повтор через месяц: переносить дату на месяцы, не теряя числа и года.', '6. Сумма баллов: складывать с одним округлением и не печатать «-0».',
+      '7. Список учеников: сортировать по правилам языка одним объектом.', '8. MakeDay по тексту: исполнить операцию, которую Chrome на краях считает иначе.',
+      '9. Назад из toLocaleString: читать строку, которую Date.parse читать не обязан.']) && titles.every((t) => flatTasks.includes(t.split(': ').at(-1))),
+    `tasks: the nine titles and goals — each goal is what its example and criteria check ${JSON.stringify(titles.length)}`);
+    check(asks.every((s) => flatTasks.includes(s)), `tasks: ${asks.length} criteria and conditions stand as checked: missing ${asks.filter((s) => !flatTasks.includes(s)).join(' | ') || 'none'}`);
+    const minutes = [...fs.readFileSync(path.join(DAY, 'tasks.mdx'), 'utf8').matchAll(/<Task title="\d\. [^"]+" level="(easy|medium|hard)" time="(\d+)">/g)].map((m) => [m[1], Number(m[2])]);
+    const sum = (level) => minutes.filter(([l]) => l === level).reduce((a, [, x]) => a + x, 0);
+    check(minutes.length === 9 && sum('easy') === 20 && sum('medium') === 50 && sum('hard') === 20 && flatTasks.includes('Уроки 2 и 3, 90 минут. Разминка — 20 минут, основные — 50 минут, со звёздочкой — 20 минут.'),
+      `tasks: nine tasks, their minutes make 20 + 50 + 20 = 90 (${sum('easy')} + ${sum('medium')} + ${sum('hard')})`);
+    check((flatTasks.match(/все строки примера дают то, что в комментариях/g) || []).length === 6 && (flatTasks.match(/предсказаны обе строки/g) || []).length === 3, 'tasks: the six examples and the three blocks to predict are criteria of their tasks');
+    const tasksHtml = builtSite.htmlOfFile(path.join(DAY, 'tasks.html'));
+    const tNamed = [...tasksHtml.matchAll(/<a href="https:\/\/tc39\.es\/ecma(262|402)\/2026\/#([\w.%-]+)">([0-9][0-9.]*)[ <]/g)].map((m) => [m[1], decodeURIComponent(m[2]), m[3]]);
+    check(same(tNamed, [['262', 'sec-makeday', '21.4.1.28']]) && num(262, 'sec-makeday') === '21.4.1.28' && tasksHtml.includes('<a href="https://tc39.es/ecma262/2026/">tc39.es/ecma262/2026</a>') && tasksHtml.includes('<a href="https://tc39.es/ecma402/2026/">tc39.es/ecma402/2026</a>'),
+      `tasks: the one anchor leads to 21.4.1.28 ${JSON.stringify(tNamed)}; both specifications are open`);
+    const tFooter = tasksHtml.slice(tasksHtml.indexOf('<div class="sources">'));
+    check(['(Number.prototype.toString(), Number.prototype.toLocaleString(), Math, Math.sumPrecise(), Date.parse(),\nArray.prototype.toLocaleString(), авторы — Mozilla Contributors)', 'спецификации\n<a href="https://tc39.es/ecma262/2026/">ECMA-262 2026</a> и <a href="https://tc39.es/ecma402/2026/">ECMA-402 2026</a>'].every((s) => tFooter.includes(s))
+      && (tasksHtml.match(/developer\.mozilla\.org/g) || []).length === 1,
+    'tasks: the footer names the MDN pages, ECMA-262 2026 and ECMA-402 2026; MDN is linked once');
+  }
+
+  // the steps the lecture, its schemes, the notes and the tasks name
   const steps = [
     [262, 'sec-numeric-types-number-tostring', 'If x is either +0', '2'],
     [262, 'sec-numeric-types-number-tostring', 'Let n, k, and s be integers such that', '5'],
@@ -655,6 +902,13 @@ console.log([run(() => (1).toPrecision(0)), run(() => Number.prototype.valueOf.c
     [262, 'sec-timeclip', 'If abs (ℝ (time)) > 8.64 × 10', '2'],
     [262, 'sec-timeclip', 'Return 𝔽 (! ToIntegerOrInfinity (time))', '3'],
     [402, 'sup-array.prototype.tolocalestring', 'If nextElement is not undefined or null, then', '6.c'],
+    [262, 'sec-math.sumprecise', 'Perform ? RequireObjectCoercible (items)', '1'],
+    [262, 'sec-date.prototype.gettimezoneoffset', 'Return (t - LocalTime (t)) / msPerMinute', '5'],
+    [262, 'sec-number.prototype.toprecision', 'Let e and n be integers such that', '10.a'],
+    [262, 'sec-makeday', 'If year is not finite, month is not finite, or date is not finite, return NaN', '1'],
+    [262, 'sec-makeday', 'Let ym be y +', '5'],
+    [262, 'sec-makeday', 'Return Day (t) + dt - 1', '9'],
+    [262, 'sec-makefullyear', 'If truncated is in the inclusive interval from 0 to 99', '3'],
     [402, 'sup-String.prototype.localeCompare', 'Construct (%Intl.Collator%', '4'],
     [402, 'sup-String.prototype.localeCompare', 'Return CompareStrings', '5'],
     [402, 'sec-transform-case', 'Let requestedLocale be requestedLocales [0]', '2.a'],
@@ -671,7 +925,7 @@ console.log([run(() => (1).toPrecision(0)), run(() => Number.prototype.valueOf.c
     [402, 'sec-tointlmathematicalvalue', 'Let str be Number::toString (x, 10)', '4.c'],
   ];
   const wrong = steps.filter(([k, id, needle, s]) => at(k, id, needle).join() !== s).map(([k, id, needle, s]) => `${num(k, id)} «${needle.slice(0, 40)}» ${JSON.stringify(at(k, id, needle))}≠${s}`);
-  check(wrong.length === 0, `ECMA-262 and ECMA-402: ${steps.length} step numbers the lecture, its schemes, its table, the tables of the notes and their homework 2 name (6.1.6.1.20, 21.1.1.1, 21.1.3.2, 21.1.3.3, 21.1.3.5, 21.1.3.6, 21.1.3.7, 21.1.3.7.1, 21.2.1.1, 21.2.1.1.1, 21.3.2.19, 21.3.2.33, 21.3.2.34, 21.4.1.26, 21.4.1.28, 21.4.1.31, 21.4.2.1, 21.4.4.36; 16.5.16, 20.1.1, 20.1.2.1, 20.2.1, 20.3.1, 20.4.1–20.4.3, 20.5.1): ${wrong.join('; ') || 'all right'}`);
+  check(wrong.length === 0, `ECMA-262 and ECMA-402: ${steps.length} step numbers the lecture, its schemes, its table, the notes and the tasks name (6.1.6.1.20, 21.1.1.1, 21.1.3.2, 21.1.3.3, 21.1.3.5, 21.1.3.6, 21.1.3.7, 21.1.3.7.1, 21.2.1.1, 21.2.1.1.1, 21.3.2.19, 21.3.2.33, 21.3.2.34, 21.4.1.26, 21.4.1.28, 21.4.1.30, 21.4.1.31, 21.4.2.1, 21.4.4.11, 21.4.4.36; 16.5.16, 20.1.1, 20.1.2.1, 20.2.1, 20.3.1, 20.4.1–20.4.3, 20.5.1): ${wrong.join('; ') || 'all right'}`);
   // … and it does name them: the sentences with the numbers, one by one
   const named30 = ['Шаг 5 ищет целые n, k и s', 'Без степени пишут при n от −5 до 21 (шаг 6)', '-0 — «0» (шаг 2).', 'шаг 4 — RangeError вне 2…36, даже у NaN.',
     'из двух — большее (шаг 11.a). Знак снят раньше (шаг 9)', 'От 1e21 toFixed отдаёт обычную запись (шаг 10).', 'переходит на степень при e меньше −6 или не меньше p (шаг 10.c)',
@@ -690,7 +944,8 @@ console.log([run(() => (1).toPrecision(0)), run(() => Number.prototype.valueOf.c
     [402, 'sec-transform-case', '20.1.2.1'], [402, 'sup-number.prototype.tolocalestring', '20.2.1'], [402, 'sup-bigint.prototype.tolocalestring', '20.3.1'], [402, 'sup-date.prototype.tolocalestring', '20.4.1'],
     [402, 'sup-date.prototype.tolocaledatestring', '20.4.2'], [402, 'sup-date.prototype.tolocaletimestring', '20.4.3'], [402, 'sup-array.prototype.tolocalestring', '20.5.1'], [402, 'sec-tointlmathematicalvalue', '16.5.16'],
     [262, 'sec-number.prototype.toprecision', '21.1.3.5'], [262, 'sec-number.prototype.valueof', '21.1.3.7'], [262, 'sec-time-values-and-time-range', '21.4.1.1'], [262, 'sec-timeclip', '21.4.1.31'],
-    [262, 'sec-makeday', '21.4.1.28'], [262, 'sec-utc-t', '21.4.1.26'], [262, 'sec-date.parse', '21.4.3.2'], [262, 'sec-date-time-string-format', '21.4.1.32']];
+    [262, 'sec-makeday', '21.4.1.28'], [262, 'sec-utc-t', '21.4.1.26'], [262, 'sec-date.parse', '21.4.3.2'], [262, 'sec-date-time-string-format', '21.4.1.32'],
+    [262, 'sec-math.hypot', '21.3.2.19'], [262, 'sec-makefullyear', '21.4.1.30'], [262, 'sec-date.prototype.gettimezoneoffset', '21.4.4.11']];
   const wrongNums = nums.filter(([k, id, s]) => num(k, id) !== s).map(([k, id, s]) => `${id}: ${num(k, id)}≠${s}`);
   check(wrongNums.length === 0, `ECMA-262 and ECMA-402: ${nums.length} section numbers named without links (the text and tables of the lecture and the notes, the schemes): ${wrongNums.join('; ') || 'all right'}`);
 

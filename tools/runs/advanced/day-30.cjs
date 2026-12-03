@@ -589,6 +589,22 @@ console.log(Date.UTC(2027, 1, 1) / 864e5, Date.UTC(2026, 13, 31) / 864e5, Date.U
     'student: what the nine comments add is what the boxes and the experiments of the lecture showed (sections 2, 4, 5, 8, 9, 10, 11, 12, 13, 14, 15)');
   }
 
+  // the notes, dates: of the three strings of the text only toISOString reads back always; toString in Ashgabat from
+  // 2 May 1924 (the local mean time before it has seconds the string drops), toUTCString from year 100; and the string
+  // MDN names, toLocaleString("en-US"), reads back in Chrome too — so the notes say «из трёх строк текста»
+  {
+    const nb = await one(String.raw`const back = (d) => Date.parse(d.toString()) === d.getTime();
+const days = []; for (let m = 0; m < 12; m++) for (let dd = 1; dd <= 31; dd++) { const d = new Date(1924, m, dd, 12); if (d.getMonth() === m) days.push(d); }
+const bad = days.filter((d) => !back(d));
+let after = 0, n = 0; for (let t = new Date(1924, 4, 2, 12).getTime(); t < Date.UTC(2100, 0); t += 86400000 * 7 + 3600000 * 5 + 1000) { const d = new Date(t); n++; if (!back(d)) after++; }
+const y100 = new Date(0), y99 = new Date(0); y100.setUTCFullYear(100, 0, 1); y99.setUTCFullYear(99, 11, 31);
+let seed = 5; const rnd = (k) => { seed = (seed * 1103515245 + 12345) % 2147483648; return Math.floor(seed / 65536) % k; };
+let en = 0; for (let i = 0; i < 1000; i++) { const t = Date.UTC(100, 0) + rnd(30000) * rnd(30000) * ((Date.UTC(2100, 0) - Date.UTC(100, 0)) / 9e8); const d = new Date(t - (t % 1000)); if (Date.parse(d.toLocaleString("en-US")) === d.getTime()) en++; }
+console.log(bad.length, bad[0].toLocaleDateString("ru"), bad.at(-1).toLocaleDateString("ru"), n > 8000, after, Date.parse(y100.toUTCString()) === y100.getTime(), Date.parse(y99.toUTCString()) === y99.getTime(), en);`);
+    check(nb === '122 01.01.1924 01.05.1924 true 0 true false 1000' && notesText.includes('Из трёх строк текста назад Chrome читает только toISOString: toUTCString — с года 100, toString в Ашхабаде — со 2 мая 1924 года.'),
+      `student: of the three strings of the text only toISOString always reads back; toString in Ashgabat from 2 May 1924 (the 122 days of 1924 before it do not), toUTCString from year 100; toLocaleString("en-US") reads back too (1000 dates of 100–2100) ${JSON.stringify(nb)}`);
+  }
+
   // the notes, homework 1–4: by experiment
   const homework = [];
   const HW3 = `const nf = new Intl.NumberFormat("en", { minimumFractionDigits: 2, maximumFractionDigits: 2, useGrouping: false });
@@ -777,8 +793,8 @@ console.log(n, ok, second.toLocaleString("ru") === first.toLocaleString("ru"), p
       `student: the English quotes of the notes (${nquotes.length}) are in the specifications, MDN, the output of Chrome or the code (not found: ${nmissing.join(' | ') || 'none'}); three of the specifications (21.1.3.3, 21.4.1.1, 20.4.1–20.4.3) and two of MDN (Math, toLocaleString) in their places (lost: ${nlost.join(' | ') || 'none'})`);
     const told = ['Выжимка лекции: запись и округление чисел, дата из частей, функции, зависящие от локали.', 'Число печатается самой короткой записью, которая читается назад; toFixed округляет двоичное значение, toLocaleString — запись.',
       'Дата — целое число миллисекунд, из частей его собирают MakeDay и TimeClip.', 'localeCompare и toLocaleString чисел и дат при каждом вызове создают новый объект Intl.', 'Для денег выбирайте один путь.',
-      'У 23 функций Math, от acos до tanh, текст требует только граничные случаи', 'Сеттер setFullYear годы 0…99 в 1900-е не переводит.', 'Назад Chrome надёжно читает только toISOString: toUTCString — с года 100, toString в Ашхабаде — с 1924-го.',
-      'Свои правила регистра в Chrome — у tr, az, lt и el. Список для людей — ListFormat.'];
+      'У 23 функций Math, от acos до tanh, текст требует только граничные случаи', 'Сеттер setFullYear годы 0…99 в 1900-е не переводит.', 'Из трёх строк текста назад Chrome читает только toISOString: toUTCString — с года 100, toString в Ашхабаде — со 2 мая 1924 года.',
+      'Свои правила регистра в Chrome — у tr, az, lt и el.'];
     check(told.every((s) => notesText.includes(s)), `student: ${told.length} sentences the notes retell from the lecture (checked above): missing ${told.filter((s) => !notesText.includes(s)).join(' | ') || 'none'}`);
     const rowsOf = notesText.split(LF).map((l) => l.split('\t').map((x) => x.trim())).filter((r) => r.length === 3 && r[0] !== 'Что');
     const wantRows = [

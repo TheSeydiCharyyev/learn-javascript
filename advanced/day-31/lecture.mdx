@@ -1,0 +1,587 @@
+---
+title: "День 31 — Наследие и совместимость: приложение B, with, устаревшие методы"
+day: День 31 • урок 1
+heading: "Наследие и совместимость: приложение B, with, устаревшие методы"
+lead: Курс 3, Advanced. Модуль «Наследие и совместимость» — единственный день. 45 минут.
+css: |
+  h1 { border-bottom-color: #78716c; }
+  h2 { color: #44403c; background: #f5f5f4; border-left-color: #78716c; }
+  h3 { color: #292524; }
+  .step-number { background: #78716c; }
+  .toc a { color: #44403c; }
+---
+
+<Goals>
+- понимать, что делает `with` по шагам 14.11 и зачем массиву `Symbol.unscopables`;
+- знать, что в приложении B обязательно для браузера и чего нет в строгом коде и в модуле;
+- узнавать старые методы — `escape`, `substr`, `getYear`, `compile`, `__defineGetter__`, `arguments.callee` — и менять их на новые;
+- объяснять, почему `document.all` ложен и равен `null`.
+</Goals>
+
+<Toc />
+
+## 1. Зачем {#why}
+
+Стандарт не выбрасывает старое: страницы двадцатилетней давности должны работать. Такое собрано в приложении
+[B](https://tc39.es/ecma262/2026/#sec-additional-ecmascript-features-for-web-browsers) и помечено в основном тексте словами
+Legacy и Normative Optional (день 1). Сегодня отдаём долги: объектную запись окружения и `with` (день 1 курса 2),
+`caller`, `callee` и `arguments` (день 4 курса 2), `document.all` (день 6 курса 2 и день 5), `RegExp.$1` (день 19 курса 2),
+`for (var i = 0 in o)` (день 2), `var e` в `catch (e)` и `f() = 1` (день 8). Источник — раздел
+[14.11](https://tc39.es/ecma262/2026/#sec-with-statement) и приложения B, D, E, F ECMA-262 2026, страницы MDN и Chrome.
+
+Модуль и строгий режим отрезают почти всё это, поэтому блоки дня — обычный скрипт, без `type="module"`. Папка дня 31:
+
+```html file="index.html"
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <title>День 31: наследие</title>
+</head>
+<body>
+  <p id="note">Наследие языка</p>
+  <script src="main.js"></script>
+</body>
+</html>
+```
+
+Блоки ниже — `main.js` рядом с этой страницей.
+
+## 2. Три режима одного языка {#modes}
+
+Скрипт без `"use strict"` — нестрогий код, с ним — строгий; модуль строг всегда. Проверим одно и то же трижды: косвенный
+`eval` читает строку как скрипт, `import()` адреса `data:` — как модуль.
+
+```js
+const script = (code) => { try { (0, eval)(code); return "да"; } catch (e) { return e.name; } };
+const strict = (code) => script('"use strict";\n' + code);
+const module = (code) => import("data:text/javascript," + encodeURIComponent(code)).then(() => "да", (e) => e.name);
+const legacy = ["with ({}) {}", "<!-- comment", "x = 010;", "if (true) function f() {}", "for (var i = 0 in {});", "if (false) g() = 1;", "(function () { return arguments.callee; })();", "try {} catch (e) { var e; }"];
+Promise.all(legacy.map(module)).then((m) => legacy.forEach((c, i) => console.log(c, "→", script(c), "/", strict(c), "/", m[i])));
+```
+
+<ResultBox>
+with (\{\}) \{\} → да / SyntaxError / SyntaxError\
+&lt;!-- comment → да / да / SyntaxError\
+x = 010; → да / SyntaxError / SyntaxError\
+if (true) function f() \{\} → да / SyntaxError / SyntaxError\
+for (var i = 0 in \{\}); → да / SyntaxError / SyntaxError\
+if (false) g() = 1; → да / SyntaxError / SyntaxError\
+(function () \{ return arguments.callee; \})(); → да / TypeError / TypeError\
+try \{\} catch (e) \{ var e; \} → да / да / да
+</ResultBox>
+
+Почти всё старое — SyntaxError ещё до запуска: `with` (14.11.1), функция в `if` (B.3.3), `010` (12.9.3.1). `arguments.callee`
+ломается позже, при вызове. HTML-комментарий строгий скрипт пропускает, модуль — нет. А `var e` в `catch (e)` разрешён
+везде: B.3.4 правит правило 14.15.1 без оговорки о строгом коде, но только для простого имени — с `catch ({ e })` это
+SyntaxError.
+
+## 3. with: объект вместо окружения {#with}
+
+Шаги [14.11.2](https://tc39.es/ecma262/2026/#sec-with-statement-runtime-semantics-evaluation): значение выражения — в
+ToObject (шаг 2), NewObjectEnvironment ставит объектную запись окружения поверх текущей (шаг 4), после инструкции окружение
+возвращается (шаг 7). Имя ищется в объекте через HasProperty
+([9.1.1.2.1](https://tc39.es/ecma262/2026/#sec-object-environment-records-hasbinding-n), шаг 2) — вместе с прототипом.
+
+<Scheme src="scheme-with.svg">with (card): объектная запись окружения встаёт первой в цепочке</Scheme>
+
+```js
+var card = { word: "kitap", count: 2 };
+var count = 100;
+with (card) {
+  console.log(word, count, typeof toString);
+  count = 3;
+  var extra = "suw";
+}
+console.log(card.count, count, card.extra, extra);
+function show() { return typeof word; }
+with (card) console.log(show(), typeof word);
+```
+
+<ResultBox>
+kitap 2 function\
+3 100 undefined suw\
+undefined string
+</ResultBox>
+
+`toString` нашёлся в прототипе объекта. `count = 3` записал в `card`, а `var extra` объявлен не в объекте, а в скрипте —
+`var` не знает границ `with`. Функция `show` создана вне `with`, и её окружение выбрано при создании: `word` она не видит.
+Примечание 1 к 14.11: «Use of the Legacy with statement is discouraged in new ECMAScript code» — и советует
+деструктуризацию.
+
+## 4. Symbol.unscopables и другие ловушки {#unscopables}
+
+Шаги 5–6 HasBinding: если у объекта есть `Symbol.unscopables` и там имя отмечено, объект его «не видит». У массива таких имён
+шестнадцать ([23.1.3.41](https://tc39.es/ecma262/2026/#sec-array.prototype-%25symbol.unscopables%25)).
+
+```js
+const run = (f) => { try { return f(); } catch (e) { return e.name + ": " + e.message; } };
+var values = "переменная";
+with ([10, 20, 30]) console.log(length, values, typeof at, typeof map);
+const hidden = Array.prototype[Symbol.unscopables];
+console.log(Object.keys(hidden).length, hidden.values, Object.getPrototypeOf(hidden), typeof String.prototype[Symbol.unscopables]);
+console.log(run(() => { with (null) {} }), "|", eval("1; with ({ a: 1 }) {}"), eval("with ({ a: 1 }) { a }"));
+```
+
+<ResultBox>
+3 переменная undefined function\
+16 true null undefined\
+TypeError: Cannot convert undefined or null to object | undefined 1
+</ResultBox>
+
+`values` и `at` спрятаны, `map` — нет. MDN объясняет зачем: «ECMAScript 2015 introduces a values property on Array.prototype»,
+и старый код вида `with (list) values` начал бы находить метод вместо своей переменной. Список создан без прототипа, у строк
+его нет. `null` не проходит ToObject. Значение `with` с пустым телом — `undefined`, а не «пусто», поэтому `eval` не отдал `1`
+(F, 14.11.2).
+
+## 5. Приложение B: необязательно, но не для браузера {#annex-b}
+
+Начало приложения B: «required when the ECMAScript host is a web browser» и «normative but optional if the ECMAScript host is
+not a web browser». И примечание: «Programmers should not use or assume the existence of these features and behaviours when
+writing new ECMAScript code». Часть наследия живёт в основном тексте — `with` (Legacy), шаг 3 ToBoolean (Normative Optional),
+аксессоры 20.1.3.9 (Legacy). MDN делит старое на устаревшее — оно работает — и удалённое.
+
+```js
+console.log(typeof escape, "substr" in String.prototype, typeof Date.prototype.getYear, typeof RegExp.prototype.compile);
+console.log(typeof Object.observe, typeof Object.prototype.watch, "arity" in function () {}, typeof String.prototype.quote);
+```
+
+<ResultBox>
+function true function function\
+undefined undefined false undefined
+</ResultBox>
+
+Устаревшее на месте, а `Object.observe`, `watch`, `arity` и `quote` из таблиц MDN «Obsolete features» удалены.
+
+## 6. HTML-комментарии и прагмы {#html-comments}
+
+[B.1.1](https://tc39.es/ecma262/2026/#sec-html-like-comments): `<!--` открывает однострочный комментарий где угодно, `-->` —
+только в начале строки, перед ним можно лишь пробелы и комментарии `/* … */`. Так старые страницы прятали скрипт от браузеров,
+которые его не понимали. Расширение «is not allowed when parsing source text using the goal symbol Module».
+
+```js
+<!-- так старые страницы прятали скрипт от браузеров без JavaScript
+console.log("a"); <!-- и это комментарий
+var n = 3;
+while (n --> 0) console.log("n", n);
+   --> в начале строки — тоже комментарий
+import("data:text/javascript," + encodeURIComponent("<!-- x")).catch((e) => console.log(e.name + ": " + e.message));
+console.log((0, eval)("1 <!-- 2"), new Function("return 5 <!-- 6")());
+try { eval("throw new Error()\n//@ sourceURL=old.js"); } catch (e) { console.log(e.stack.includes("old.js")); }
+```
+
+<ResultBox>
+a\
+n 2\
+n 1\
+n 0\
+1 5\
+true\
+SyntaxError: HTML comments are not allowed in modules
+</ResultBox>
+
+`n --> 0` — это `n--` и `>`: посреди строки `-->` не комментарий. Код `eval` и тело `new Function` — не модуль, и комментарий там работает. Прагма
+`//# sourceURL=` даёт имя коду из `eval`; MDN называет старую форму `//@` устаревшей — это предупреждение Firefox, а Chrome
+читает её молча.
+
+## 7. Регулярные выражения без флага u {#regexp}
+
+[B.1.2](https://tc39.es/ecma262/2026/#sec-regular-expressions-patterns) расширяет грамматику шаблонов, но «none of these
+extensions change the syntax of Unicode patterns»: с флагом `u` всё это — SyntaxError.
+
+```js
+const run = (src, flags = "") => { try { return JSON.stringify(new RegExp(src, flags).exec("a{b}]c-z\\8 k")[0]); } catch (e) { return e.message.split(": ").at(-1); } };
+for (const src of ["a{", "]", "\\8", "\\k", "(?=a)*", "[\\w-z]+"]) console.log(src, "→", run(src), "|", run(src, "u"));
+console.log(/(a)\2/.exec("a\x02")[0].length, JSON.stringify(/\1(a)/.exec("a")));
+```
+
+<ResultBox>
+a\{ → "a\{" | Incomplete quantifier\
+\] → "\]" | Lone quantifier brackets\
+\\8 → "8" | Invalid escape\
+\\k → "k" | Invalid named reference\
+(?=a)\* → "" | Invalid quantifier\
+\[\\w-z\]+ → "a" | Invalid character class\
+2 \["a","a"\]
+</ResultBox>
+
+Без `u` `{` и `]` — обычные знаки, `\8` и `\k` (именованных групп нет) — сами буквы, у проверки вперёд бывает квантор, а `-`
+рядом с `\w` — просто дефис. `\2` без второй группы — восьмеричный код `\x02`, а `\1` до своей группы совпадает с пустой
+строкой. MDN называет эти формы устаревшими: в режиме Unicode — с флагом `u` или `v` — все они SyntaxError, и ошибка
+видна сразу.
+
+## 8. Строки и даты из приложения B {#strings-dates}
+
+`escape` ([B.2.1.1](https://tc39.es/ecma262/2026/#sec-escape-string)) оставляет латиницу, цифры и `@*_+-./`, часть меньше 256
+пишет `%XX`, остальные — `%uXXXX`; `encodeURIComponent` пишет байты UTF-8. `substr`
+([B.2.2.1](https://tc39.es/ecma262/2026/#sec-string.prototype.substr)) берёт начало и длину, отрицательное начало — с конца
+(шаг 7). HTML-методы строят тег через CreateHTML ([B.2.2.2.1](https://tc39.es/ecma262/2026/#sec-createhtml)).
+
+```js
+console.log(escape("Salam, dünýä! 😀"), "|", unescape("%FC%u00FD"), "|", encodeURIComponent("dünýä"));
+console.log("mugallym".substr(-5, 3), "mugallym".slice(-5, -2), "mugallym".substring(3, 6), "mugallym".substr(3));
+console.log("kitap".bold(), "kitap".anchor('a"b'), "kitap".link("/?a=1&b=2"));
+const d = new Date(2026, 11, 3);
+console.log(d.getYear(), new Date(1899, 0).getYear(), (d.setYear(99), d.getFullYear()), Date.prototype.toGMTString === Date.prototype.toUTCString, String.prototype.trimLeft.name);
+```
+
+<ResultBox>
+Salam%2C%20d%FCn%FD%E4%21%20%uD83D%uDE00 | üý | d%C3%BCn%C3%BD%C3%A4\
+all all all allym\
+&lt;b>kitap&lt;/b> &lt;a name="a&amp;quot;b">kitap&lt;/a> &lt;a href="/?a=1&amp;b=2">kitap&lt;/a>\
+126 -1 1999 true trimStart
+</ResultBox>
+
+Эмодзи — две 16-битные части, и `escape` пишет обе. CreateHTML заменяет в значении атрибута только `"` — `&` остался как
+есть. `getYear` — год минус 1900 ([B.2.3.1](https://tc39.es/ecma262/2026/#sec-date.prototype.getyear), шаг 5): 126 — это
+2026. `setYear` пропускает год через MakeFullYear (шаг 6), поэтому 99 — снова 1999. `toGMTString` и `toUTCString` — одна
+функция, `trimLeft` — это `trimStart`.
+
+## 9. RegExp: compile и статические свойства {#regexp-legacy}
+
+`compile` ([B.2.4.1](https://tc39.es/ecma262/2026/#sec-regexp.prototype.compile)) перестраивает тот же объект. Свойств
+`RegExp.$1`, `lastMatch` и соседей в ECMA-262 нет вовсе: их описывает MDN.
+
+```js
+const run = (f) => { try { return f(); } catch (e) { return e.name + ": " + e.message; } };
+/(\d+)-(\d+)/.test("tel 12-34!");
+console.log(RegExp.$1, RegExp.$2, RegExp.lastMatch, RegExp.lastParen, JSON.stringify(RegExp.leftContext), JSON.stringify(RegExp.rightContext), RegExp.input === RegExp.$_);
+"suw".replace(/u/, "U");
+/z/.test("suw");
+console.log(RegExp.$1 === "", RegExp.lastMatch, "12-34".replace(/(\d+)-(\d+)/, "$2-$1"));
+const re = /a/g;
+re.lastIndex = 2;
+console.log(re.compile("b+", "i") === re, re.source, re.flags, re.lastIndex, "|", run(() => re.compile(/c/, "g")));
+```
+
+<ResultBox>
+12 34 12-34 34 "tel " "!" true\
+true u 34-12\
+true b+ i 0 | TypeError: Cannot supply flags when constructing one RegExp from another
+</ResultBox>
+
+Удачный поиск любым шаблоном переписывает `RegExp.$1` — общее состояние на всю страницу, а неудачный `/z/` оставил
+прежнее `u`. MDN: «Avoid using these static
+properties». `$2-$1` в строке замены — другое дело, это стандарт. `compile` сбросил `lastIndex`; шаблон-объект с флагами —
+TypeError (шаг 3.a). Вместо `compile` — новый `RegExp`.
+
+## 10. __defineGetter__ и __proto__ {#accessors}
+
+Эти методы не в приложении B, а в основном тексте под пометкой Legacy
+([20.1.3.9](https://tc39.es/ecma262/2026/#sec-object.prototype.__defineGetter__)).
+
+```js
+const run = (f) => { try { return f(); } catch (e) { return e.name + ": " + e.message; } };
+const card = { saved: [] };
+card.__defineGetter__("word", function () { return "kitap"; });
+card.__defineSetter__("word", function (v) { this.saved.push(v); });
+card.word = "suw";
+console.log(card.word, card.saved.join(), typeof card.__lookupGetter__("word"), Object.getOwnPropertyDescriptor(card, "word").enumerable);
+console.log(Object.create(card).__lookupGetter__("word") === card.__lookupGetter__("word"), "|", run(() => card.__defineGetter__("x", 1)));
+console.log(card.__proto__ === Object.prototype, Object.create(null).__proto__, ({ __proto__: card }).word);
+```
+
+<ResultBox>
+kitap suw function true\
+true | TypeError: Object.prototype.\_\_defineGetter\_\_: Expecting function\
+true undefined kitap
+</ResultBox>
+
+`__defineGetter__` отвергает не-функцию (шаг 2) и делает аксессор перечисляемым и настраиваемым (шаг 3) —
+`Object.defineProperty` по умолчанию делает наоборот. `__lookupGetter__` идёт по цепочке прототипов (шаг 3.c). `__proto__` — аксессор
+`Object.prototype` ([20.1.3.8](https://tc39.es/ecma262/2026/#sec-object.prototype.__proto__)): у объекта без прототипа его
+нет. Замены — `get` и `set` в литерале, `Object.defineProperty`, `Object.getPrototypeOf`.
+
+## 11. caller, callee и arguments функции {#caller}
+
+`arguments.callee` — сама функция. У строгой функции объект `arguments` вместо него получает аксессор %ThrowTypeError%
+([10.4.4.6](https://tc39.es/ecma262/2026/#sec-createunmappedargumentsobject), шаг 8). Свойств `caller` и `arguments` у функций
+стандарт не даёт: [10.2.4](https://tc39.es/ecma262/2026/#sec-addrestrictedfunctionproperties) ставит на `Function.prototype`
+бросающие аксессоры.
+
+```js
+const run = (f) => { try { return f(); } catch (e) { return e.name + ": " + e.message; } };
+function factorial(n) { return n <= 1 ? 1 : n * arguments.callee(n - 1); }
+function outer() { return inner(1, 2); }
+function inner() { return inner.caller === outer && inner.arguments.length; }
+function strictOne() { "use strict"; return arguments.callee; }
+console.log(factorial(5), outer(), inner.caller, Object.hasOwn(inner, "caller"));
+console.log(run(strictOne));
+console.log(run(() => (() => 1).caller), "|", typeof Object.getOwnPropertyDescriptor(Function.prototype, "caller").get);
+function shown() { throw new Error("x"); }
+shown.displayName = "Красивое имя";
+try { shown(); } catch (e) { console.log(e.stack.split("\n")[1].trim().split(" ")[1], shown.displayName); }
+```
+
+<ResultBox>
+120 2 null false\
+TypeError: 'caller', 'callee', and 'arguments' properties may not be accessed on strict mode functions or the arguments objects for calls to them\
+TypeError: 'caller', 'callee', and 'arguments' properties may not be accessed on strict mode functions or the arguments objects for calls to them | function\
+shown Красивое имя
+</ResultBox>
+
+Chrome держит `caller` на `Function.prototype`, как и велит 10.2.4, но для нестрогой функции отдаёт вызвавшего и её
+аргументы — а для строгой и стрелочной бросает: длинный текст ошибки мы видели на дне 4 курса 2. `displayName` MDN называет
+нестандартным, и Chrome его не читает: в стеке — `shown`. Вместо `callee` — имя функции.
+
+## 12. Функции в блоках и другие формы нестрогого кода {#blocks}
+
+[B.3.2](https://tc39.es/ecma262/2026/#sec-block-level-function-declarations-web-legacy-compatibility-semantics): у функции в
+блоке нестрогого кода две привязки. Снаружи — `var` со значением `undefined` (GlobalDeclarationInstantiation, шаг
+12.b.ii.2.a.ii.2.a), внутри — своя. Когда выполнение доходит до объявления, значение из блока копируется наружу (шаг
+12.b.ii.2.a.ii.3).
+
+<Scheme src="scheme-blocks.svg">Функция в блоке нестрогого кода: две привязки и копия в момент объявления</Scheme>
+
+```js
+console.log(typeof early);
+{ function early() {} early = "заменили"; }
+console.log(typeof early);
+{ late = "заменили"; function late() {} }
+console.log(late);
+if (true) function inIf() {}
+label: function labelled() {}
+var a = 2;
+try { throw new Error(); } catch (a) { var a = 1; }
+for (var i = 5 in {});
+console.log(typeof inIf, typeof labelled, a, i);
+let calls = 0;
+function get() { calls++; return {}; }
+try { if (true) get() = 1; } catch (e) { console.log(e.name + ": " + e.message, calls); }
+```
+
+<ResultBox>
+undefined\
+function\
+заменили\
+function function 2 5\
+ReferenceError: Invalid left-hand side in assignment 1
+</ResultBox>
+
+Присваивание после объявления осталось в блоке, до него — «уплыло» наружу вместе с копией. Функция в `if` — как в своём
+блоке (B.3.3), метка у функции разрешена (B.3.1). `var a = 1` в `catch (a)` записал в параметр, и внешнее `a` осталось 2
+(B.3.4). Начальное значение в `for-in` — B.3.5. `get() = 1` сначала вызвал функцию, потом бросил ReferenceError
+([B.3.9](https://tc39.es/ecma262/2026/#sec-runtime-errors-for-function-call-assignment-targets)); для `??=` такой поблажки
+нет — сразу SyntaxError.
+
+## 13. document.all и [[IsHTMLDDA]] {#dda}
+
+[B.3.6](https://tc39.es/ecma262/2026/#sec-IsHTMLDDA-internal-slot): объект со слотом [[IsHTMLDDA]] ведёт себя как `undefined`
+в ToBoolean (шаг 3), IsLooselyEqual (шаг 4) и `typeof` (шаг 12). «The document.all object in web browsers is a host-defined
+exotic object with this slot that exists for web compatibility purposes».
+
+<Scheme src="scheme-dda.svg">document.all: три операции видят undefined, === и ?? — объект</Scheme>
+
+```js
+const all = document.all;
+console.log(typeof all, Boolean(all), all == null, all === undefined, (all ?? "запасное") === all);
+console.log(all.length > 0, all.note === document.getElementById("note"), Object.prototype.toString.call(all));
+if (all) console.log("старый IE"); else console.log("не IE");
+```
+
+<ResultBox>
+undefined false true false true\
+true true \[object HTMLAllCollection\]\
+не IE
+</ResultBox>
+
+Старые сайты писали `if (document.all)`, чтобы узнать Internet Explorer; когда все браузеры завели `document.all`, проверку
+пришлось сделать ложной. Строгое `===` и `??` о слоте не знают: для них это объект.
+
+## 14. Браузер как хозяин: B.3.7, B.3.8 и приложение D {#host}
+
+Приложение [D](https://tc39.es/ecma262/2026/#sec-host-layering-points) перечисляет, что решает хозяин: шестнадцать хуков —
+среди них HostEnqueuePromiseJob (микрозадачи), HostLoadImportedModule (модули), HostPromiseRejectionTracker (необработанный
+отказ) — и поля вроде [[IsHTMLDDA]]. B.3.7 и B.3.8 разрешают браузеру своё поведение двух хуков: HostMakeJobCallback и
+HostEnsureCanAddPrivateElement. Второго в списке D нет; его вызывает PrivateFieldAdd
+([7.3.27](https://tc39.es/ecma262/2026/#sec-privatefieldadd), шаг 1.a), а стандарт HTML (8.1.6.1) задаёт его так: «If O is a
+WindowProxy object, or implements Location, then return ThrowCompletion(a new TypeError)».
+
+```js
+const run = (f) => { try { return f(); } catch (e) { return e.name + ": " + e.message; } };
+class Base { constructor(o) { return o; } }
+class Stamp extends Base { #mark = 1; static has(o) { return #mark in o; } }
+console.log(run(() => Stamp.has(new Stamp({}))), run(() => Stamp.has(window)), "|", run(() => Stamp.has(new Stamp(window))), run(() => Stamp.has(new Stamp(location))));
+```
+
+<ResultBox>
+true false | true true
+</ResultBox>
+
+Конструктор базы вернул чужой объект, и поле `#mark` легло на него. Chrome против текста: по HTML на `window` и `location`
+это TypeError, а Chrome 158 поле добавляет.
+
+## 15. Приложения E и F: что менялось между изданиями {#editions}
+
+Приложение [E](https://tc39.es/ecma262/2026/#sec-corrections-and-clarifications-in-ecmascript-2015-with-possible-compatibility-impact)
+— исправления ES2015, [F](https://tc39.es/ecma262/2026/#sec-additions-and-changes-that-introduce-incompatibilities-with-prior-editions)
+— изменения, которые ломали старый код. Тут же — восьмеричные литералы: раньше они жили в приложении B, теперь — в 12.9.3 и
+12.9.4, и строгий код их запрещает (12.9.3.1, 12.9.4.1).
+
+```js
+console.log("\u180E".trim().length, Number("0b101"), Number("0o17"), [3, 1, 2].sort(() => NaN).join(), String(new Date(NaN)));
+console.log(eval("1; if (false) 2;"), new RegExp("a\nb").source, 010, 08, "\101");
+```
+
+<ResultBox>
+1 5 15 3,1,2 Invalid Date\
+undefined a\\nb 8 8 A
+</ResultBox>
+
+U+180E с Unicode 6.3 не пробел, и `trim` его не трогает (F, 12.2). `ToNumber` понимает `0b` и `0o` (F, 7.1.4.1). `NaN` из
+функции сравнения считается нулём (E, 23.1.3.30). Неверная дата печатается «Invalid Date» (E, 21.4.4.41), перевод строки в
+`source` экранирован (E, 22.2.6.13.1), а `if` без выполненной ветки даёт `undefined`, и `eval` не отдаёт `1` (F, 14.6.2).
+
+## 16. «Карточки 2.0»: старый скрипт по-новому {#cards}
+
+Старый скрипт колоды: `__defineGetter__`, `arguments.callee`, `with`, `substr`, `escape`. Перепишем без наследия и сверим.
+
+```js
+var deck = { words: ["kitap", "suw", "mugallym"], shown: 0 };
+deck.__defineGetter__("left", function () { return this.words.length - this.shown; });
+function repeat(text, n) { return n ? text + arguments.callee(text, n - 1) : ""; }
+with (deck) { shown = 1; var first = words[0].substr(0, 3); }
+console.log(deck.left, first, escape(repeat("ü", 2)));
+const deck2 = { words: ["kitap", "suw", "mugallym"], shown: 0, get left() { return this.words.length - this.shown; } };
+deck2.shown = 1;
+console.log(deck2.left, deck2.words[0].slice(0, 3), encodeURIComponent("ü".repeat(2)));
+try { decodeURIComponent(escape("ü")); } catch (e) { console.log(e.name + ": " + e.message, unescape(escape("ü"))); }
+```
+
+<ResultBox>
+2 kit %FC%FC\
+2 kit %C3%BC%C3%BC\
+URIError: URI malformed ü
+</ResultBox>
+
+Геттер, остаток и начало слова совпали. А кодировки — нет: `escape` пишет `%FC`, `encodeURIComponent` — байты UTF-8, и
+`decodeURIComponent` не читает `%FC`. Меняя `escape` на `encodeURIComponent`, меняйте и все места, где строку читают обратно.
+Старый скрипт в модуле не запустится вовсе — раздел 2.
+
+## 17. Ошибки дня и что будет завтра {#errors-next}
+
+| Что случилось | Текст в Chrome | Где искать |
+| --- | --- | --- |
+| `with` в модуле | `SyntaxError: Strict mode code may not include a with statement` | 14.11.1 |
+| `<!--` в модуле | `SyntaxError: HTML comments are not allowed in modules` | B.1.1 |
+| `new RegExp("a{", "u")` | `SyntaxError: Invalid regular expression: /a{/u: Incomplete quantifier` | B.1.2 |
+| `re.compile(/c/, "g")` | `TypeError: Cannot supply flags when constructing one RegExp from another` | B.2.4.1, шаг 3.a |
+| `o.__defineGetter__("x", 1)` | `TypeError: Object.prototype.__defineGetter__: Expecting function` | 20.1.3.9.1, шаг 2 |
+| `arguments.callee` в строгой функции | `TypeError: 'caller', 'callee', and 'arguments' properties may not be accessed on strict mode functions or the arguments objects for calls to them` | 10.4.4.6, шаг 8 |
+| `if (x) function f() {}` в строгом коде | `SyntaxError: In strict mode code, functions can only be declared at top level or inside a block.` | B.3.3 |
+| `get() = 1` | `ReferenceError: Invalid left-hand side in assignment` | B.3.9 |
+
+Тихие подмены: `var` из `with` уходит в скрипт; присваивание до объявления функции в блоке уплывает наружу; `getYear`
+отдаёт 126; `RegExp.$1` переписывает любой удачный поиск; `escape` и `encodeURIComponent` пишут разное. Завтра — день 32,
+мини-проект: разбор двоичного файла на `DataView`.
+
+<Ref>
+| Раздел | Что делает и где мы это видели | Как разбираем |
+| --- | --- | --- |
+| [14.11 The with Statement](https://tc39.es/ecma262/2026/#sec-with-statement) | объектная запись окружения; разделы 3, 4 | <Full /> |
+| [14.11.1 Static Semantics: Early Errors](https://tc39.es/ecma262/2026/#sec-with-statement-static-semantics-early-errors) | в строгом коде — SyntaxError; разделы 2, 3 | <Brief /> |
+| [14.11.2 Runtime Semantics: Evaluation](https://tc39.es/ecma262/2026/#sec-with-statement-runtime-semantics-evaluation) | ToObject и NewObjectEnvironment; разделы 3, 4 | <Brief /> |
+| [B Additional ECMAScript Features for Web Browsers](https://tc39.es/ecma262/2026/#sec-additional-ecmascript-features-for-web-browsers) | обязательно для браузеров; раздел 5 | <Full /> |
+| [B.1 Additional Syntax](https://tc39.es/ecma262/2026/#sec-additional-syntax) | старый синтаксис; разделы 6, 7 | <Brief /> |
+| [B.1.1 HTML-like Comments](https://tc39.es/ecma262/2026/#sec-html-like-comments) | `<!--` и `-->` в скрипте; раздел 6 | <Full /> |
+| [B.1.2 Regular Expressions Patterns](https://tc39.es/ecma262/2026/#sec-regular-expressions-patterns) | шаблоны без флага `u`; раздел 7 | <Brief /> |
+| [B.2 Additional Built-in Properties](https://tc39.es/ecma262/2026/#sec-additional-built-in-properties) | свойства только для браузеров; разделы 8, 9 | <Brief /> |
+| [B.2.1 Additional Properties of the Global Object](https://tc39.es/ecma262/2026/#sec-additional-properties-of-the-global-object) | `escape`, `unescape`; раздел 8 | <Brief /> |
+| [B.2.2 Additional Properties of the String.prototype Object](https://tc39.es/ecma262/2026/#sec-additional-properties-of-the-string.prototype-object) | `substr` и HTML-методы; раздел 8 | <Brief /> |
+| [B.2.3 Additional Properties of the Date.prototype Object](https://tc39.es/ecma262/2026/#sec-additional-properties-of-the-date.prototype-object) | `getYear`, `setYear`, `toGMTString`; раздел 8 | <Brief /> |
+| [B.2.4 Additional Properties of the RegExp.prototype Object](https://tc39.es/ecma262/2026/#sec-additional-properties-of-the-regexp.prototype-object) | `compile`; раздел 9 | <Brief /> |
+| [B.3 Other Additional Features](https://tc39.es/ecma262/2026/#sec-other-additional-features) | прочее наследие; разделы 12–14 | <Brief /> |
+| [B.3.1 Labelled Function Declarations](https://tc39.es/ecma262/2026/#sec-labelled-function-declarations) | метка у функции; раздел 12 | <Brief /> |
+| [B.3.2 Block-Level Function Declarations Web Legacy Compatibility Semantics](https://tc39.es/ecma262/2026/#sec-block-level-function-declarations-web-legacy-compatibility-semantics) | две привязки функции в блоке; раздел 12 | <Full /> |
+| [B.3.3 FunctionDeclarations in IfStatement Statement Clauses](https://tc39.es/ecma262/2026/#sec-functiondeclarations-in-ifstatement-statement-clauses) | `if (x) function f() {}`; разделы 2, 12 | <Brief /> |
+| [B.3.4 VariableStatements in Catch Blocks](https://tc39.es/ecma262/2026/#sec-variablestatements-in-catch-blocks) | `var e` в `catch (e)`; разделы 2, 12 | <Brief /> |
+| [B.3.5 Initializers in ForIn Statement Heads](https://tc39.es/ecma262/2026/#sec-initializers-in-forin-statement-heads) | `for (var i = 0 in o)` (день 2); разделы 2, 12 | <Brief /> |
+| [B.3.6 The \[\[IsHTMLDDA\]\] Internal Slot](https://tc39.es/ecma262/2026/#sec-IsHTMLDDA-internal-slot) | `document.all` (день 5); раздел 13 | <Full /> |
+| [B.3.7 Non-default behaviour in HostMakeJobCallback](https://tc39.es/ecma262/2026/#sec-web-compat-host-make-job-callback) | браузер помнит, кто поставил задачу; раздел 14 | <Brief /> |
+| [B.3.8 Non-default behaviour in HostEnsureCanAddPrivateElement](https://tc39.es/ecma262/2026/#sec-web-compat-host-ensure-can-add-private-field) | приватные поля у `window`; раздел 14 | <Brief /> |
+| [B.3.9 Runtime Errors for Function Call Assignment Targets](https://tc39.es/ecma262/2026/#sec-runtime-errors-for-function-call-assignment-targets) | `f() = 1` — ReferenceError (день 8); раздел 12 | <Brief /> |
+| [D Host Layering Points](https://tc39.es/ecma262/2026/#sec-host-layering-points) | что решает хозяин; раздел 14 | <Brief /> |
+| [D.1 Host Hooks](https://tc39.es/ecma262/2026/#sec-host-hooks-summary) | список хуков; раздел 14 | <Brief /> |
+| [D.2 Host-defined Fields](https://tc39.es/ecma262/2026/#sec-host-defined-fields-summary) | поля хозяина и \[\[IsHTMLDDA\]\]; разделы 13, 14 | <Brief /> |
+| [D.3 Host-defined Objects](https://tc39.es/ecma262/2026/#sec-host-defined-objects-summary) | глобальный объект; раздел 14 | <Brief /> |
+| [D.4 Running Jobs](https://tc39.es/ecma262/2026/#sec-host-running-jobs) | подготовка задач; раздел 14 | <Brief /> |
+| [D.5 Internal Methods of Exotic Objects](https://tc39.es/ecma262/2026/#sec-host-internal-methods-of-exotic-objects) | свои экзотические объекты; разделы 13, 14 | <Brief /> |
+| [D.6 Built-in Objects and Methods](https://tc39.es/ecma262/2026/#sec-host-built-in-objects-and-methods) | свои встроенные объекты; раздел 14 | <Brief /> |
+| [E Corrections and Clarifications in ECMAScript 2015 with Possible Compatibility Impact](https://tc39.es/ecma262/2026/#sec-corrections-and-clarifications-in-ecmascript-2015-with-possible-compatibility-impact) | исправления ES2015; раздел 15 | <Brief /> |
+| [F Additions and Changes That Introduce Incompatibilities with Prior Editions](https://tc39.es/ecma262/2026/#sec-additions-and-changes-that-introduce-incompatibilities-with-prior-editions) | несовместимые изменения; раздел 15 | <Brief /> |
+| [MDN: Deprecated and obsolete features](https://developer.mozilla.org/en-US/docs/Web/JavaScript/Reference/Deprecated_and_obsolete_features) | устаревшее и удалённое; разделы 5–11 | <Full /> |
+| [MDN: Warning: -file- is being assigned a //# sourceMappingURL, but already has one](https://developer.mozilla.org/en-US/docs/Web/JavaScript/Reference/Errors/Already_has_pragma) | вторая прагма source map (Firefox); раздел 6 | <Brief /> |
+| [MDN: SyntaxError: Using //@ to indicate sourceURL pragmas is deprecated. Use //# instead](https://developer.mozilla.org/en-US/docs/Web/JavaScript/Reference/Errors/Deprecated_source_map_pragma) | `//@` вместо `//#`; раздел 6 | <Brief /> |
+| [MDN: arguments.callee](https://developer.mozilla.org/en-US/docs/Web/JavaScript/Reference/Functions/arguments/callee) | функция изнутри себя; разделы 11, 16 | <Brief /> |
+| [MDN: Date.prototype.getYear()](https://developer.mozilla.org/en-US/docs/Web/JavaScript/Reference/Global_Objects/Date/getYear) | год минус 1900; раздел 8 | <Brief /> |
+| [MDN: Date.prototype.setYear()](https://developer.mozilla.org/en-US/docs/Web/JavaScript/Reference/Global_Objects/Date/setYear) | 99 — это 1999; раздел 8 | <Brief /> |
+| [MDN: escape()](https://developer.mozilla.org/en-US/docs/Web/JavaScript/Reference/Global_Objects/escape) | `%XX` и `%uXXXX`; разделы 8, 16 | <Brief /> |
+| [MDN: Function.prototype.arguments](https://developer.mozilla.org/en-US/docs/Web/JavaScript/Reference/Global_Objects/Function/arguments) | аргументы чужого вызова; раздел 11 | <Brief /> |
+| [MDN: Function.prototype.caller](https://developer.mozilla.org/en-US/docs/Web/JavaScript/Reference/Global_Objects/Function/caller) | кто вызвал; раздел 11 | <Brief /> |
+| [MDN: Function: displayName](https://developer.mozilla.org/en-US/docs/Web/JavaScript/Reference/Global_Objects/Function/displayName) | в Chrome ни на что не влияет; раздел 11 | <Brief /> |
+| [MDN: Object.prototype.__defineGetter__()](https://developer.mozilla.org/en-US/docs/Web/JavaScript/Reference/Global_Objects/Object/__defineGetter__) | геттер по-старому; разделы 10, 16 | <Brief /> |
+| [MDN: Object.prototype.__defineSetter__()](https://developer.mozilla.org/en-US/docs/Web/JavaScript/Reference/Global_Objects/Object/__defineSetter__) | сеттер по-старому; раздел 10 | <Brief /> |
+| [MDN: Object.prototype.__lookupGetter__()](https://developer.mozilla.org/en-US/docs/Web/JavaScript/Reference/Global_Objects/Object/__lookupGetter__) | найти геттер по цепочке; раздел 10 | <Brief /> |
+| [MDN: Object.prototype.__lookupSetter__()](https://developer.mozilla.org/en-US/docs/Web/JavaScript/Reference/Global_Objects/Object/__lookupSetter__) | найти сеттер по цепочке; раздел 10 | <Brief /> |
+| [MDN: RegExp.prototype.compile()](https://developer.mozilla.org/en-US/docs/Web/JavaScript/Reference/Global_Objects/RegExp/compile) | перекомпилировать на месте; раздел 9 | <Brief /> |
+| [MDN: RegExp.input ($_)](https://developer.mozilla.org/en-US/docs/Web/JavaScript/Reference/Global_Objects/RegExp/input) | строка последнего поиска; раздел 9 | <Brief /> |
+| [MDN: RegExp.lastMatch ($&)](https://developer.mozilla.org/en-US/docs/Web/JavaScript/Reference/Global_Objects/RegExp/lastMatch) | последнее совпадение; раздел 9 | <Brief /> |
+| [MDN: RegExp.lastParen ($+)](https://developer.mozilla.org/en-US/docs/Web/JavaScript/Reference/Global_Objects/RegExp/lastParen) | последняя группа; раздел 9 | <Brief /> |
+| [MDN: RegExp.leftContext ($\`)](https://developer.mozilla.org/en-US/docs/Web/JavaScript/Reference/Global_Objects/RegExp/leftContext) | текст до совпадения; раздел 9 | <Brief /> |
+| [MDN: RegExp.$1, …, RegExp.$9](https://developer.mozilla.org/en-US/docs/Web/JavaScript/Reference/Global_Objects/RegExp/n) | группы 1–9 (день 19 курса 2); раздел 9 | <Brief /> |
+| [MDN: RegExp.rightContext ($')](https://developer.mozilla.org/en-US/docs/Web/JavaScript/Reference/Global_Objects/RegExp/rightContext) | текст после совпадения; раздел 9 | <Brief /> |
+| [MDN: String.prototype.anchor()](https://developer.mozilla.org/en-US/docs/Web/JavaScript/Reference/Global_Objects/String/anchor) | `<a name>`; раздел 8 | <Brief /> |
+| [MDN: String.prototype.big()](https://developer.mozilla.org/en-US/docs/Web/JavaScript/Reference/Global_Objects/String/big) | `<big>`; раздел 8 | <Brief /> |
+| [MDN: String.prototype.blink()](https://developer.mozilla.org/en-US/docs/Web/JavaScript/Reference/Global_Objects/String/blink) | `<blink>`; раздел 8 | <Brief /> |
+| [MDN: String.prototype.bold()](https://developer.mozilla.org/en-US/docs/Web/JavaScript/Reference/Global_Objects/String/bold) | `<b>`; раздел 8 | <Brief /> |
+| [MDN: String.prototype.fixed()](https://developer.mozilla.org/en-US/docs/Web/JavaScript/Reference/Global_Objects/String/fixed) | `<tt>`; раздел 8 | <Brief /> |
+| [MDN: String.prototype.fontcolor()](https://developer.mozilla.org/en-US/docs/Web/JavaScript/Reference/Global_Objects/String/fontcolor) | `<font color>`; раздел 8 | <Brief /> |
+| [MDN: String.prototype.fontsize()](https://developer.mozilla.org/en-US/docs/Web/JavaScript/Reference/Global_Objects/String/fontsize) | `<font size>`; раздел 8 | <Brief /> |
+| [MDN: String.prototype.italics()](https://developer.mozilla.org/en-US/docs/Web/JavaScript/Reference/Global_Objects/String/italics) | `<i>`; раздел 8 | <Brief /> |
+| [MDN: String.prototype.link()](https://developer.mozilla.org/en-US/docs/Web/JavaScript/Reference/Global_Objects/String/link) | `<a href>`; раздел 8 | <Brief /> |
+| [MDN: String.prototype.small()](https://developer.mozilla.org/en-US/docs/Web/JavaScript/Reference/Global_Objects/String/small) | `<small>`; раздел 8 | <Brief /> |
+| [MDN: String.prototype.strike()](https://developer.mozilla.org/en-US/docs/Web/JavaScript/Reference/Global_Objects/String/strike) | `<strike>`; раздел 8 | <Brief /> |
+| [MDN: String.prototype.sub()](https://developer.mozilla.org/en-US/docs/Web/JavaScript/Reference/Global_Objects/String/sub) | `<sub>`; раздел 8 | <Brief /> |
+| [MDN: String.prototype.substr()](https://developer.mozilla.org/en-US/docs/Web/JavaScript/Reference/Global_Objects/String/substr) | начало и длина; разделы 8, 16 | <Brief /> |
+| [MDN: String.prototype.sup()](https://developer.mozilla.org/en-US/docs/Web/JavaScript/Reference/Global_Objects/String/sup) | `<sup>`; раздел 8 | <Brief /> |
+| [MDN: unescape()](https://developer.mozilla.org/en-US/docs/Web/JavaScript/Reference/Global_Objects/unescape) | обратно из `%XX`; разделы 8, 16 | <Brief /> |
+| [MDN: with](https://developer.mozilla.org/en-US/docs/Web/JavaScript/Reference/Statements/with) | `with` и замены; разделы 3, 4 | <Full /> |
+</Ref>
+
+<Cheatsheet>
+```js
+// модуль и "use strict" отрезают with, 010, функции в if; HTML-комментарий отрезает только модуль
+// with: объект — окружение, Symbol.unscopables прячет имена; вместо with — деструктуризация
+// escape → encodeURIComponent (это другая кодировка); substr → slice; getYear → getFullYear
+// __defineGetter__ → get в литерале или Object.defineProperty; __proto__ → Object.getPrototypeOf
+// arguments.callee — нет в строгом коде, RegExp.$1 — нет в стандарте: пишите имя функции и группы явно
+// document.all ложен и == null, но не === undefined
+```
+</Cheatsheet>
+
+<Selfcheck>
+1. Почему `with ([1, 2]) values` не находит метод массива?
+   <Answer>У массива есть `Symbol.unscopables`, и `values` там отмечен: шаги 5–6 HasBinding (9.1.1.2.1) отвечают «привязки
+   нет», и поиск идёт дальше по цепочке.</Answer>
+2. Что выведет `typeof f` до блока `{ function f() {} }` и после него в обычном скрипте?
+   <Answer>До — `"undefined"`: внешний `var` уже есть, но пуст. После — `"function"`: при объявлении значение скопировано
+   наружу (B.3.2). В модуле — оба раза `"undefined"`.</Answer>
+3. Почему `<!-- x` работает в строгом скрипте, но не в модуле?
+   <Answer>B.1.1 запрещает расширение только для цели Module, а строгий скрипт — всё ещё Script.</Answer>
+4. Почему `document.all == null` — `true`, а `document.all === undefined` — `false`?
+   <Answer>Слот [[IsHTMLDDA]] учитывает шаг 4 IsLooselyEqual, то есть `==`; `===` идёт через IsStrictlyEqual, где слота
+   нет.</Answer>
+5. Чем `escape("ü")` отличается от `encodeURIComponent("ü")`?
+   <Answer>`escape` пишет одну 16-битную часть — `%FC`, `encodeURIComponent` — байты UTF-8, `%C3%BC`; `decodeURIComponent`
+   строку `%FC` не читает.</Answer>
+</Selfcheck>
+
+<Sources>
+По материалам [MDN Web Docs](https://developer.mozilla.org/en-US/docs/Web/JavaScript/Reference/Deprecated_and_obsolete_features)
+(Deprecated and obsolete features, with, arguments.callee, escape(), String.prototype.substr(), Function.prototype.caller и
+другие страницы справочника, авторы — Mozilla Contributors), лицензия [CC BY-SA 2.5](https://creativecommons.org/licenses/by-sa/2.5/);
+главный источник дня — спецификация [ECMA-262 2026](https://tc39.es/ecma262/2026/); к разделу 14 —
+[HTML Living Standard](https://html.spec.whatwg.org/multipage/webappapis.html#the-hostensurecanaddprivateelement-implementation).
+Эта страница — [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/),
+условия целиком в [LICENSE](../../LICENSE).
+</Sources>

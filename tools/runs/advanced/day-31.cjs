@@ -281,8 +281,9 @@ const SOLUTIONS = {
   }
 }`,
   defineGetter: `function defineGetter(obj, key, getter) {
+  if (obj == null) throw new TypeError("not an object");
   if (typeof getter !== "function") throw new TypeError("getter is not a function");
-  Object.defineProperty(obj, key, { get: getter, enumerable: true, configurable: true });
+  Object.defineProperty(Object(obj), key, { get: getter, enumerable: true, configurable: true });
 }`,
   lookupGetter: `function lookupGetter(obj, key) {
   if (obj == null) throw new TypeError("not an object");
@@ -340,6 +341,8 @@ const WRONG = [
   ['decodeAny', 'unescape before decodeURIComponent', 'return decodeURIComponent(s);', 'return decodeURIComponent(unescape(s));'],
   ['defineGetter', 'not enumerable', 'get: getter, enumerable: true, configurable: true', 'get: getter'],
   ['defineGetter', 'a data property', '{ get: getter,', '{ value: getter,'],
+  ['defineGetter', 'no ToObject', 'Object.defineProperty(Object(obj), key,', 'Object.defineProperty(obj, key,'],
+  ['defineGetter', 'no check of null', '  if (obj == null) throw new TypeError("not an object");\n', ''],
   ['lookupGetter', 'own properties only', 'o = Object.getPrototypeOf(o)', 'o = null'],
   ['lookupGetter', 'past a data property', 'if (d) return d.get;', 'if (d && d.get) return d.get;'],
   ['lookupGetter', 'no check of null', '  if (obj == null) throw new TypeError("not an object");\n', ''],
@@ -679,7 +682,7 @@ Promise.all([inModule(OLD), inModule(NEW)]).then((m) => console.log([inScript(OL
       } else { check(!!want && same(out, want), `tasks #${i} ${blk.code.split(LF)[0].slice(0, 60)}: ${JSON.stringify(out)}`); taskOutputs.push(...out); }
     }
     const counts = taskBlocks.filter((x) => x.example).map((x) => lineCount(checkable(x.code)));
-    check(same(counts, [7, 6, 7, 5, 9, 9]), `tasks: the examples have 7, 6, 7, 5, 9 and 9 lines ${JSON.stringify(counts)}`);
+    check(same(counts, [7, 7, 7, 5, 9, 9]), `tasks: the examples have 7, 7, 7, 5, 9 and 9 lines ${JSON.stringify(counts)}`);
     for (const [name, what, from, to] of WRONG) {
       const blk = taskBlocks.find((x) => x.example && x.code.includes(`${name}(`));
       const ok = !!blk && SOLUTIONS[name].split(from).length === 2;
@@ -902,12 +905,12 @@ console.log(bad, unescape("%u004"), unescape("%%41"), unescape("%u004G1"));`);
       'Напишите decodeAny(s): сначала decodeURIComponent; если он бросил URIError — unescape.', 'объяснено, почему decodeURIComponent бросает на «%FC» и на «%E4%20»: это не байты UTF-8;', 'объяснено по B.2.1.2 (шаг 5.b.vi), почему unescape("%zz") возвращает «%zz»;',
       'найдена строка, которую decodeAny читает не так: escape("Ã¤") — «%C3%A4», а прочитается «ä»; сказано, почему старую и новую запись без пометки не различить.',
       'Напишите defineGetter(obj, key, getter) — замену __defineGetter__ через Object.defineProperty, и lookupGetter(obj, key) — замену __lookupGetter__. Атрибуты, ошибки и поиск по цепочке — как в 20.1.3.9.1 и 20.1.3.9.3.',
-      'у каждой проверки подписан шаг: 20.1.3.9.1, шаги 2–3; 20.1.3.9.3, шаги 1 и 3.b–3.c;', 'объяснено, почему Object.defineProperty с одним get дал бы неперечисляемый аксессор;', 'проверено, что для тех же аргументов defineGetter и __defineGetter__ оставляют одинаковые дескрипторы.',
+      'у каждой проверки подписан шаг: 20.1.3.9.1, шаги 1–3; 20.1.3.9.3, шаги 1 и 3.b–3.c;', 'объяснено, почему Object.defineProperty с одним get дал бы неперечисляемый аксессор;', 'проверено, что для тех же аргументов defineGetter и __defineGetter__ оставляют одинаковые дескрипторы.',
       'Напишите cut(s, start, length) через slice: тот же результат, что у s.substr(start, length), при любых аргументах.', 'у каждой ветки подписан шаг B.2.2.1: 5–8, 9–10, 11;',
       'объяснено, почему slice(start, length) не годится: второй аргумент slice — конец, а отрицательный считается с конца;', 'проверено на 1000 случайных наборах (с NaN, ±Infinity, дробями), что cut и substr совпадают.',
       'Напишите parseTel(s): первая запись вида «812-34» в строке — объект { code, num } из именованных групп, или null.', 'объяснено, почему oldTel("нет номера") вернул прошлый номер: неудачный поиск статические свойства не трогает;',
       'сказано, что parseTel тоже переписывает RegExp.$1, — проверено; почему MDN советует «Avoid using these static properties»;', 'объяснено, почему шаблон с флагом g, вынесенный из функции, сломал бы последнюю строку.',
-      'напишите seesInWith(obj, name): найдёт ли with (obj) имя name в самом объекте. Без with и eval.', 'у каждой ветки подписан шаг 9.1.1.2.1: 2–3, 5, 6, 6.a–6.b, 7;',
+      'напишите seesInWith(obj, name): найдёт ли with (obj) имя name в объекте — вместе с его прототипами, — а не снаружи. Без with и eval.', 'у каждой ветки подписан шаг 9.1.1.2.1: 2–3, 5, 6, 6.a–6.b, 7;',
       'проверено на 10 000 случайных объектах против настоящего with (new Function с with внутри): ответы совпадают;', 'объяснено через Proxy, в каком порядке with спрашивает объект: has, потом get для Symbol.unscopables, потом get для имени в списке;',
       'найдено, где Chrome спрашивает меньше текста: при чтении и записи второго has нет, хотя его требуют 9.1.1.2.6 и 9.1.1.2.5 (шаг 2 в обоих).', 'напишите myUnescape(string) без unescape.',
       'у каждой ветки подписан шаг B.2.1.2: 1, 5.b.iii, 5.b.iv, 5.b.vi;', 'проверено на 20 000 случайных строках из «%», «u», цифр и букв, что myUnescape и unescape совпадают;',
@@ -965,6 +968,7 @@ console.log(bad, unescape("%u004"), unescape("%%41"), unescape("%u004G1"));`);
     ['sec-object.prototype.__defineSetter__', 'If IsCallable (setter) is false, throw a TypeError exception', '2'],
     ['sec-object.prototype.__lookupGetter__', 'Let O be ? ToObject (this value)', '1'],
     ['sec-object.prototype.__lookupGetter__', 'If desc is not undefined, then', '3.b'],
+    ['sec-object.prototype.__defineGetter__', 'Let O be ? ToObject (this value)', '1'],
     ['sec-array.prototype-%symbol.unscopables%', 'Let unscopableList be OrdinaryObjectCreate (null)', '1'],
     ['sec-unescape-string', 'Set string to ? ToString (string)', '1'],
     ['sec-unescape-string', 'If k + 5 < len and the code unit at index k + 1', '5.b.iii'],
@@ -1134,6 +1138,10 @@ console.log(bad, unescape("%u004"), unescape("%%41"), unescape("%u004G1"));`);
     const wrongMdn = dayMdn.filter((c) => linkText(`https://developer.mozilla.org/en-US/docs/${c[0]}`) !== `MDN: ${c[1]}`).map((c) => c[1]);
     const wrongSpec = daySpec.filter((c) => linkText(`https://tc39.es/ecma262/2026/#${encodeURIComponent(c[0]).replace(/%2E/g, '.')}`) !== `${c[1]} ${c[2]}`.replace(/\s+/g, ' ')).map((c) => c[1]);
     check(wrongMdn.length === 0 && wrongSpec.length === 0, `plan: every row is named by its number and title from the map, the whole text of its link: ${[...wrongSpec, ...wrongMdn].join(', ') || 'all'}`);
+    // annexes B and B.2 are required for a browser and optional elsewhere — not only for browsers
+    check(textOf(refTable).replace(/\s+/g, ' ').includes('B.2 Additional Built-in Properties свойства, обязательные для браузера; разделы 8, 9')
+      && textOf(refTable).replace(/\s+/g, ' ').includes('B Additional ECMAScript Features for Web Browsers обязательно для браузеров; раздел 5') && !/только для браузер/.test(textOf(refTable)),
+    'plan: the rows of B and B.2 say required for a browser, not only for browsers (B: «normative but optional if the ECMAScript host is not a web browser»)');
     // the tags of the HTML methods in the table are those Chrome writes
     const tagOf = Object.fromEntries(tagLine.split(' | ').map((x) => x.split('=')));
     const tagRows = Object.keys(tagOf).map((m) => [m, (textOf(refTable).replace(/\s+/g, ' ').match(new RegExp(`MDN: String\\.prototype\\.${m}\\(\\) <([\\w ]+)> ?; раздел 8`)) || [])[1]]);

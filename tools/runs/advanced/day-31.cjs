@@ -25,7 +25,12 @@
 // specifications stand in their places and their own clause or page; the texts it retells; every step and section
 // number it names; the days it points to say what it says; the headings; the reference table holds all 68 rows of the
 // day's plan (31 of ECMA-262, 37 of MDN) with their marks and titles, every anchor exists and every link whose text
-// starts with a number or an annex letter names the section of that number; the footer.
+// starts with a number or an annex letter names the section of that number; the footer. The notes: each of their 3 blocks
+// prints what the comments of its console.log lines say, and what the comments add is what the lecture showed; homework
+// 1 — five outputs to predict; 2 — five errors with the texts of Chrome and their steps; 3 — the reference toUtf8(old)
+// for text of escape; 4 — the reference total(list) without with and callee, in a script and a module, and what a module
+// does with the old one; their English quotes (two of ECMA-262 and one of MDN in their places), what they retell, the 12
+// rows of their tables, the steps and numbers those rows name, and the footer.
 // MDN is read from tools/.cache/mdn-day-31 — the 37 pages of the plan, at one commit of mdn/content (02.12.2026, the hash
 // is in its file COMMIT). To get the pages again:
 // https://raw.githubusercontent.com/mdn/content/<COMMIT>/files/en-us/web/javascript/<path>/index.md
@@ -267,6 +272,9 @@ Promise.all([mod("with ({}) {}"), mod("<!-- x")]).then((m) => console.log([...m,
     return { kind: 'code', lang: el.classList.contains('js') ? 'js' : 'html', file: el.dataset.file || null, code: el.textContent, cheat: !!el.closest('.cheatsheet') };
   }));
   const lectureText = await src.evaluate(() => document.querySelector('.container').innerText);
+  await src.goto(builtSite.urlOfFile(path.join(DAY, 'student.html')));
+  const notesBlocks = await src.evaluate(() => [...document.querySelectorAll('pre.code')].map((pre) => ({ js: pre.matches('.js'), file: pre.dataset.file || null, code: pre.textContent })));
+  const notesText = await src.evaluate(() => document.querySelector('.container').innerText);
   await ctx0.close();
   // the whole page as text without tags: the answers of the self-check are hidden and have no innerText
   const lectureHtml = builtSite.htmlOfFile(path.join(DAY, 'lecture.html'));
@@ -466,6 +474,58 @@ Promise.all([mod("with ({}) {}"), mod("<!-- x")]).then((m) => console.log([...m,
       && hasAll(label(dd), ['ToBoolean, шаг 3, даёт false', 'IsLooselyEqual, шаг 4, даёт true для document.all == null и == undefined', 'typeof, шаг 12, даёт undefined', 'а оператор ?? отдаёт сам объект']),
     'scheme 3: document.all through five operations — three see undefined, === and ?? an object (the experiment of section 13)');
   }
+
+  // the notes: every console.log line writes its output in its comment; their blocks run next to the index.html of the lecture
+  {
+    const commented = (code) => code.split(LF).filter((l) => l.includes('console.log(') && l.includes('//'))
+      .map((l) => l.slice(l.lastIndexOf('//') + 2).trim().split(' — ')[0]);
+    check(notesBlocks.length === 3 && notesBlocks.every((x) => x.js && !x.file)
+      && notesText.includes('Блоки конспекта — это main.js рядом с index.html лекции: обычный скрипт, не модуль.'),
+    `student: 3 js blocks without a file name, main.js next to the index.html of the lecture (${notesBlocks.length})`);
+    for (const [i, blk] of notesBlocks.entries()) {
+      const want = commented(blk.code);
+      const out = await runFolder(b, page(blk.code), { lines: want.length });
+      if (!quiet) { console.log(`\n--- student #${i}: ${blk.code.split(LF)[0].slice(0, 70)}`); for (const l of out) console.log(`    > ${l}`); }
+      check(want.length === 3 && same(out, want), `student #${i}: output = comments ${JSON.stringify(out)}`);
+    }
+    // what the comments say after the dash: the boxes and experiments of the lecture stand behind it
+    const tails = notesBlocks.flatMap((x) => x.code.split(LF).filter((l) => l.includes('console.log(') && l.includes('//')).map((l) => l.slice(l.lastIndexOf('//')).split(' — ').slice(1).join(' — ')));
+    check(same(tails, ['строгий код отрезает with и 010, но не HTML-комментарий', 'with ищет имя в объекте и прототипе, Symbol.unscopables прячет values и at', 'var объявлен снаружи, а записал в card то, что там нашлось',
+      'escape пишет 16-битные части, encodeURIComponent — байты UTF-8; CreateHTML меняет только кавычку', 'год минус 1900; setYear переводит 0…99 в 1900-е; неудачный поиск RegExp.$1 не тронул',
+      'геттер перечисляемый; __lookupGetter__ идёт по прототипам; без прототипа нет и __proto__', 'у функции в блоке внешнее имя пусто до объявления; var e = 2 записал в параметр catch',
+      'слот видят typeof, ToBoolean и ==, а === и ?? — нет', 'у обычной нестрогой функции caller — кто вызвал; f() = 1 бросает при выполнении, ??= — сразу']),
+    'student: what the nine comments add is what the boxes and the experiments of the lecture showed (sections 2, 3, 4, 8, 9, 10, 11, 12, 13)');
+  }
+
+  // the notes, homework 1–4: by experiment
+  const homework = [];
+  const HW3 = 'function toUtf8(old) { return encodeURIComponent(unescape(old)); }';
+  const HW4 = 'function total(list) { return list.length ? Math.max(0, list[0]) + total(list.slice(1)) : 0; }';
+  {
+    const hw1 = await one('console.log([typeof document.all, "mugallym".substr(-3, 2), new Date(1999, 0).getYear(), escape("@_ä "), eval("1; with ({}) {}")].map(String).join(" | "));');
+    check(hw1 === 'undefined | ly | 99 | @_%E4%20 | undefined'
+      && ['typeof document.all', '"mugallym".substr(-3, 2)', 'new Date(1999, 0).getYear()', 'escape("@_ä ")', 'eval("1; with ({}) {}")'].every((s) => notesText.includes(s)),
+    `student homework 1: typeof of the slot, a negative start from the end, the year minus 1900, @ and _ kept while ä and the space are %XX, an empty with is undefined ${JSON.stringify(hw1)}`);
+    const hw2 = await one(`const run = (f) => { try { f(); return "ok"; } catch (e) { return e.name + ": " + e.message; } };
+console.log([run(() => /a/.compile(/b/, "g")), run(() => ({}).__defineSetter__("x", "f")), run(() => (function () { "use strict"; return arguments.callee; })()), run(() => (0, eval)("with (null) {}")), run(() => Object.prototype.__lookupGetter__.call(null, "x"))].join(" | "));`);
+    check(hw2 === "TypeError: Cannot supply flags when constructing one RegExp from another | TypeError: Object.prototype.__defineSetter__: Expecting function | TypeError: 'caller', 'callee', and 'arguments' properties may not be accessed on strict mode functions or the arguments objects for calls to them | TypeError: Cannot convert undefined or null to object | TypeError: Cannot convert undefined or null to object"
+      && ['/a/.compile(/b/, "g")', '({}).__defineSetter__("x", "f")', '(function () { "use strict"; return arguments.callee; })()', 'with (null) {}', 'Object.prototype.__lookupGetter__.call(null, "x")'].every((s) => notesText.includes(s)),
+    `student homework 2: five errors — B.2.4.1 step 3.a, 20.1.3.9.2 step 2, 10.4.4.6 step 8, 14.11.2 step 2, 20.1.3.9.3 step 1 ${JSON.stringify(hw2)}`);
+    const hw3 = await one(`${HW3}\nconst run = (f) => { try { return f(); } catch (e) { return e.name + ": " + e.message; } };\nconsole.log([toUtf8(escape("dünýä")), toUtf8(escape("😀")), run(() => decodeURIComponent(escape("ü"))), escape("😀")].join(" | "));`);
+    check(hw3 === 'd%C3%BCn%C3%BD%C3%A4 | %F0%9F%98%80 | URIError: URI malformed | %uD83D%uDE00'
+      && notesText.includes('Напишите toUtf8(old): строку, которую когда-то записал escape, перепишите в запись encodeURIComponent.')
+      && notesText.includes('Проверьте toUtf8(escape("dünýä")) — «d%C3%BCn%C3%BD%C3%A4» и toUtf8(escape("😀")) — «%F0%9F%98%80». Почему decodeURIComponent(escape("ü")) бросает?'),
+    `student homework 3: the reference toUtf8 reads with unescape and writes with encodeURIComponent, the two halves of an emoji become four bytes; %FC is no UTF-8 ${JSON.stringify(hw3)}`);
+    const OLD = 'function total(list) { with (Math) return list.length ? max(0, list[0]) + arguments.callee(list.slice(1)) : 0; }';
+    const hw4code = `const OLD = ${JSON.stringify(OLD)}, NEW = ${JSON.stringify(HW4)};
+const inScript = (src) => { try { return String((0, eval)(src + "; total([3, -1, 4])")); } catch (e) { return e.name; } };
+const inModule = (src) => import("data:text/javascript," + encodeURIComponent(src + "; globalThis.r = total([3, -1, 4]);")).then(() => String(globalThis.r), (e) => e.name);
+Promise.all([inModule(OLD), inModule(NEW)]).then((m) => console.log([inScript(OLD), m[0], inScript(NEW), m[1]].join(" | ")));`;
+    const hw4 = await one(hw4code);
+    check(hw4 === '7 | SyntaxError | 7 | 7' && notesText.includes(OLD) && notesText.includes('Проверьте total([3, -1, 4]) — 7 — в скрипте и в модуле. Что модуль сделает со старой версией и почему?'),
+      `student homework 4: the old total gives 7 in a script and is a SyntaxError in a module (with, 14.11.1); the reference without with and callee gives 7 in both ${JSON.stringify(hw4)}`);
+    homework.push(hw1, hw2, hw3, hw4, HW3, HW4, OLD);
+  }
   await b.close();
 
   // ECMA-262 2026, HTML of 2 December 2026 and the MDN pages of the plan
@@ -547,7 +607,56 @@ Promise.all([mod("with ({}) {}"), mod("<!-- x")]).then((m) => console.log([...m,
     check(/^[0-9a-f]{40} 2026-12-02T/.test(mdnCommit) && dayMdn.every((c) => c[0] in md), `MDN is the pinned copy of 02.12.2026, all ${dayMdn.length} pages of the plan`);
   }
 
-  // the steps the lecture and its schemes name
+  // the notes: their English quotes are in the corpus, the ones of ECMA-262 and MDN in their places and their own clause or
+  // page; what they retell; the rows of their tables (the steps are in the list below); the footer
+  {
+    const ns = tight(notesText);
+    const corpus = tight([flat(between(spec, 'sec-with-statement', 'sec-switch-statement')), flat(annexes), htmlLs, ...Object.values(M), ...outputs, ...homework, ...js.map((x) => x.code), ...notesBlocks.map((x) => x.code)].join(' '));
+    const nquotes = [...notesText.matchAll(/«([A-Za-z][^»]*)»/g)].map((m) => tight(m[1])).filter((x) => !/[а-яё]/i.test(x) && x.length > 3);
+    const nmissing = nquotes.filter((x) => !corpus.includes(x));
+    const places = [
+      ['«Use of the Legacy with statement is discouraged in new ECMAScript code» (14.11, примечание 1) — вместо with деструктуризация.', f('sec-with-statement'), 'Use of the Legacy with statement is discouraged in new ECMAScript code. Consider alternatives that are permitted in both strict mode code and non-strict code, such as destructuring assignment.'],
+      ['MDN о RegExp.$1 и соседях: «Avoid using these static properties»', M[R + 'Deprecated_and_obsolete_features'], 'Avoid using these static properties'],
+      ['Примечание к приложению B: «Programmers should not use or assume the existence of these features and behaviours when writing new ECMAScript code».', f('sec-additional-ecmascript-features-for-web-browsers'), 'Programmers should not use or assume the existence of these features and behaviours when writing new ECMAScript code.'],
+    ];
+    const nlost = places.filter(([inNotes, where, quote]) => !ns.includes(tight(inNotes)) || !hasNows(where ?? '', [quote])).map(([, , quote]) => quote.slice(0, 40));
+    // four: three quotes and the answer «d%C3%BCn%C3%BD%C3%A4» of homework 3, which is in its output
+    check(nquotes.length === 4 && nmissing.length === 0 && nlost.length === 0,
+      `student: the English quotes of the notes (${nquotes.length}) are in ECMA-262, HTML, MDN, the output of Chrome or the code (not found: ${nmissing.join(' | ') || 'none'}); two of ECMA-262 (14.11 note 1, the note of B) and one of MDN in their places (lost: ${nlost.join(' | ') || 'none'})`);
+    const told = ['Выжимка лекции: три режима и with, старые методы и их замены, нестрогий код и браузер.', 'Стандарт не выбрасывает старое: приложение B обязательно для браузера, а модуль и строгий код отрезают почти всё.',
+      'with ставит объект в цепочку окружений, Symbol.unscopables прячет от него имена.', 'но escape и encodeURIComponent пишут разное, а document.all ложен и равен null.', 'Модуль строг всегда: ни with, ни HTML-комментариев.',
+      'Значение with с пустым телом — undefined (приложение F).', 'их переписывает любой удачный поиск на странице, а в ECMA-262 их нет.', 'Замены: escape → encodeURIComponent, substr → slice, getYear → getFullYear, __defineGetter__ → get в литерале.',
+      'Меняя кодировку, меняйте и чтение: decodeURIComponent не читает %FC.', 'Своих caller и arguments у функций нет — это аксессоры Function.prototype; у строгой функции arguments.callee бросает.',
+      'Chrome против HTML (8.1.6.1): приватное поле на window и location добавляется, хотя должен быть TypeError.'];
+    check(told.every((s) => notesText.includes(s)), `student: the sentences the notes retell from the lecture (checked above): missing ${told.filter((s) => !notesText.includes(s)).join(' | ') || 'none'}`);
+    const rowsOf = notesText.split(LF).map((l) => l.split('\t').map((x) => x.trim())).filter((r) => r.length === 3 && r[0] !== 'Что');
+    const wantRows = [
+      ['with', '14.11.2: 2, 4, 7', 'ToObject; объектная запись окружения поверх текущей; окружение возвращается'],
+      ['поиск имени', '9.1.1.2.1: 2, 5–6', 'HasProperty вместе с прототипом; отмеченное в Symbol.unscopables не видно'],
+      ['строгий код', '14.11.1; 12.9.3.1, 12.9.4.1', 'with, 010, 08, "\\101" — SyntaxError до запуска'],
+      ['HTML-комментарии', 'B.1.1', '<!-- — где угодно, --> — в начале строки; в модуле — SyntaxError'],
+      ['escape', 'B.2.1.1: 4, 6.c.ii', 'латиница, цифры и @*_+-./ — как есть; меньше 256 — %XX, остальное — %uXXXX'],
+      ['substr', 'B.2.2.1: 7', 'начало и длина; отрицательное начало — с конца'],
+      ['getYear, setYear', 'B.2.3.1: 5; B.2.3.2: 6', 'год минус 1900; MakeFullYear: 0…99 — 1900-е'],
+      ['__defineGetter__', '20.1.3.9.1: 2, 3', 'не функция — TypeError; аксессор перечисляемый и настраиваемый'],
+      ['функция в блоке', '16.1.7: 12.b.ii.2.a.ii.2.a, 12.b.ii.2.a.ii.3', 'внешний var — undefined; при объявлении — копия; только нестрогий код'],
+      ['var e в catch (e)', '14.15.1; B.3.4', 'только простое имя, и в строгом коде тоже; запись — в параметр'],
+      ['document.all', '7.1.2: 3; 7.2.13: 4; 13.5.3.1: 12', 'ложен, == null, typeof — "undefined"'],
+      ['вызов слева от =', 'B.3.9', '=, +=, ++ — вызов и ReferenceError; ??= и &&= — SyntaxError'],
+    ];
+    const badRows = wantRows.filter((r, i) => !same(rowsOf[i], r)).map((r) => r.slice(0, 2).join(' '));
+    check(rowsOf.length === 12 && badRows.length === 0, `student: the 12 rows of its three tables — the steps of the lecture and what they do: ${badRows.join(' | ') || 'all'}`);
+    const notesHtml = builtSite.htmlOfFile(path.join(DAY, 'student.html'));
+    const nFooter = notesHtml.slice(notesHtml.indexOf('<div class="sources">'));
+    const nTitles = [R + 'Deprecated_and_obsolete_features', R + 'Statements/with', G + 'escape', G + 'String/substr', G + 'Date/getYear'].map((p) => (md[p].match(/^title: (.+)$/m) || [])[1]?.replace(/^"|"$/g, ''));
+    check(same(nTitles, ['Deprecated and obsolete features', 'with', 'escape()', 'String.prototype.substr()', 'Date.prototype.getYear()'])
+      && flat(nFooter).includes('(Deprecated and obsolete features, with, escape(), String.prototype.substr(), Date.prototype.getYear(), авторы — Mozilla Contributors)') && nFooter.includes('авторы — Mozilla Contributors')
+      && ['спецификация <a href="https://tc39.es/ecma262/2026/">ECMA-262 2026</a>', '<a href="https://html.spec.whatwg.org/multipage/webappapis.html#the-hostensurecanaddprivateelement-implementation">HTML Living Standard</a>'].every((s) => nFooter.replace(/\s+/g, ' ').includes(s))
+      && (notesHtml.match(/developer\.mozilla\.org/g) || []).length === 1 && !/tc39\.es\/ecma262\/2026\/#/.test(notesHtml) && !/<(strong|em)>/.test(notesHtml.slice(notesHtml.indexOf('<div class="container'), notesHtml.indexOf('<div class="sources">'))),
+    `student: the footer names the five MDN pages by their titles, ECMA-262 2026 and the HTML Living Standard; MDN is linked once; numbers without links; no bold or italics ${JSON.stringify(nTitles)}`);
+  }
+
+  // the steps the lecture, its schemes, the tables of the notes and their homework 2 name
   const steps = [
     ['sec-with-statement-runtime-semantics-evaluation', 'Let obj be ? ToObject', '2'],
     ['sec-with-statement-runtime-semantics-evaluation', 'Let newEnv be NewObjectEnvironment', '4'],
@@ -569,9 +678,13 @@ Promise.all([mod("with ({}) {}"), mod("<!-- x")]).then((m) => console.log([...m,
     ['sec-islooselyequal', 'Internal Slot, then', '4'],
     ['sec-typeof-operator-runtime-semantics-evaluation', 'Internal Slot, then', '12'],
     ['sec-privatefieldadd', 'Perform ? HostEnsureCanAddPrivateElement (O)', '1.a'],
+    ['sec-escape-string', 'Let unescapedSet be the string-concatenation of', '4'],
+    ['sec-escape-string', 'If n < 256, then', '6.c.ii'],
+    ['sec-object.prototype.__defineSetter__', 'If IsCallable (setter) is false, throw a TypeError exception', '2'],
+    ['sec-object.prototype.__lookupGetter__', 'Let O be ? ToObject (this value)', '1'],
   ];
   const wrong = steps.filter(([id, needle, s]) => at(id, needle).join() !== s).map(([id, needle, s]) => `${num(id)} «${needle.slice(0, 40)}» ${JSON.stringify(at(id, needle))}≠${s}`);
-  check(wrong.length === 0, `ECMA-262: ${steps.length} step numbers the lecture, its schemes and its table name (14.11.2, 9.1.1.2.1, B.2.2.1, B.2.3.1, B.2.3.2, B.2.4.1, 20.1.3.9.1, 20.1.3.9.3, 10.4.4.6, 16.1.7, 7.1.2, 7.2.13, 13.5.3.1, 7.3.27): ${wrong.join('; ') || 'all right'}`);
+  check(wrong.length === 0, `ECMA-262: the step numbers the lecture, its schemes, its table, the tables of the notes and their homework 2 name (14.11.2, 9.1.1.2.1, B.2.1.1, B.2.2.1, B.2.3.1, B.2.3.2, B.2.4.1, 20.1.3.9.1–20.1.3.9.3, 10.4.4.6, 16.1.7, 7.1.2, 7.2.13, 13.5.3.1, 7.3.27): ${wrong.join('; ') || 'all right'} (${steps.length})`);
   // … and it does name them: the sentences with the numbers, one by one
   const named31 = ['значение выражения — в ToObject (шаг 2), NewObjectEnvironment ставит объектную запись окружения поверх текущей (шаг 4), после инструкции окружение возвращается (шаг 7).',
     'Имя ищется в объекте через HasProperty (9.1.1.2.1, шаг 2) — вместе с прототипом.', 'Шаги 5–6 HasBinding: если у объекта есть Symbol.unscopables и там имя отмечено, объект его «не видит».',
@@ -587,9 +700,11 @@ Promise.all([mod("with ({}) {}"), mod("<!-- x")]).then((m) => console.log([...m,
     ['sec-web-compat-host-ensure-can-add-private-field', 'B.3.8'], ['sec-regexp.prototype.compile', 'B.2.4.1'], ['sec-object.prototype.__defineGetter__', '20.1.3.9.1'], ['sec-createunmappedargumentsobject', '10.4.4.6'],
     ['sec-html-like-comments', 'B.1.1'], ['sec-regular-expressions-patterns', 'B.1.2'], ['sec-IsHTMLDDA-internal-slot', 'B.3.6'], ['sec-runtime-errors-for-function-call-assignment-targets', 'B.3.9'],
     ['sec-white-space', '12.2'], ['sec-tonumber-applied-to-the-string-type', '7.1.4.1'], ['sec-array.prototype.sort', '23.1.3.30'], ['sec-date.prototype.tostring', '21.4.4.41'], ['sec-escaperegexppattern', '22.2.6.13.1'],
-    ['sec-if-statement-runtime-semantics-evaluation', '14.6.2']];
+    ['sec-if-statement-runtime-semantics-evaluation', '14.6.2'], ['sec-with-statement', '14.11'], ['sec-object-environment-records-hasbinding-n', '9.1.1.2.1'], ['sec-escape-string', 'B.2.1.1'],
+    ['sec-string.prototype.substr', 'B.2.2.1'], ['sec-date.prototype.getyear', 'B.2.3.1'], ['sec-date.prototype.setyear', 'B.2.3.2'], ['sec-globaldeclarationinstantiation', '16.1.7'], ['sec-toboolean', '7.1.2'],
+    ['sec-islooselyequal', '7.2.13'], ['sec-typeof-operator-runtime-semantics-evaluation', '13.5.3.1'], ['sec-object.prototype.__defineSetter__', '20.1.3.9.2'], ['sec-object.prototype.__lookupGetter__', '20.1.3.9.3']];
   const wrongNums = nums.filter(([id, s]) => num(id) !== s).map(([id, s]) => `${id}: ${num(id)}≠${s}`);
-  check(wrongNums.length === 0, `ECMA-262: ${nums.length} section numbers named without links (the text, the tables, the schemes): ${wrongNums.join('; ') || 'all right'}`);
+  check(wrongNums.length === 0, `ECMA-262: the section numbers named without links (the text and tables of the lecture and the notes, the schemes): ${wrongNums.join('; ') || 'all right'} (${nums.length})`);
 
   // the texts the lecture retells
   {

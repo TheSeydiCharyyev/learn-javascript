@@ -1,0 +1,124 @@
+---
+title: День 31 — конспект
+css: |
+  h1 { border-bottom-color: #78716c; }
+  h2 { color: #44403c; background: #f5f5f4; border-left-color: #78716c; }
+---
+
+# День 31. Наследие и совместимость: приложение B, with, устаревшие методы
+
+<Subtitle>Выжимка лекции: три режима и with, старые методы и их замены, нестрогий код и браузер.</Subtitle>
+
+## Главное
+
+<Definition>
+Стандарт не выбрасывает старое: приложение B обязательно для браузера, а модуль и строгий код отрезают почти всё. `with` ставит объект
+в цепочку окружений, `Symbol.unscopables` прячет от него имена. У старых методов есть замены, но `escape` и
+`encodeURIComponent` пишут разное, а `document.all` ложен и равен `null`.
+</Definition>
+
+## Три режима и with
+
+Блоки конспекта — это `main.js` рядом с `index.html` лекции: обычный скрипт, не модуль.
+
+```js
+const run = (code) => { try { (0, eval)(code); return "да"; } catch (e) { return e.name; } };
+console.log(run("with ({}) {}") + " " + run('"use strict"; with ({}) {}') + " " + run("x = 010") + " " + run('"use strict"; x = 010') + " " + run('"use strict"; <!-- c'));   // да SyntaxError да SyntaxError да — строгий код отрезает with и 010, но не HTML-комментарий
+var values = "своя";
+with ([1, 2]) console.log(length + " " + values + " " + typeof at + " " + typeof map);   // 2 своя undefined function — with ищет имя в объекте и прототипе, Symbol.unscopables прячет values и at
+var card = { word: "kitap" };
+with (card) { var word = "suw"; var extra = 1; }
+console.log(card.word + " " + word + " " + typeof extra);   // suw undefined number — var объявлен снаружи, а записал в card то, что там нашлось
+```
+
+| Что | Шаги | Коротко |
+| --- | --- | --- |
+| `with` | 14.11.2: 2, 4, 7 | ToObject; объектная запись окружения поверх текущей; окружение возвращается |
+| поиск имени | 9.1.1.2.1: 2, 5–6 | HasProperty вместе с прототипом; отмеченное в `Symbol.unscopables` не видно |
+| строгий код | 14.11.1; 12.9.3.1, 12.9.4.1 | `with`, `010`, `08`, `"\101"` — SyntaxError до запуска |
+| HTML-комментарии | B.1.1 | `<!--` — где угодно, `-->` — в начале строки; в модуле — SyntaxError |
+
+<Remember>
+«Use of the Legacy with statement is discouraged in new ECMAScript code» (14.11, примечание 1) — вместо `with`
+деструктуризация. Модуль строг всегда: ни `with`, ни HTML-комментариев. Значение `with` с пустым телом — `undefined`
+(приложение F).
+</Remember>
+
+## Старые методы и их замены
+
+```js
+console.log(escape("ü😀") + " " + encodeURIComponent("ü") + " " + "mugallym".substr(-5, 3) + " " + "kitap".anchor('a"b&'));   // %FC%uD83D%uDE00 %C3%BC all <a name="a&quot;b&">kitap</a> — escape пишет 16-битные части, encodeURIComponent — байты UTF-8; CreateHTML меняет только кавычку
+const d = new Date(2026, 11, 4);
+/(\d+)/.test("a12"); /z/.test("a");
+console.log(d.getYear() + " " + (d.setYear(5), d.getFullYear()) + " " + RegExp.$1 + " " + RegExp.lastMatch);   // 126 1905 12 12 — год минус 1900; setYear переводит 0…99 в 1900-е; неудачный поиск RegExp.$1 не тронул
+const o = {};
+o.__defineGetter__("x", () => 1);
+console.log(Object.getOwnPropertyDescriptor(o, "x").enumerable + " " + Object.create(o).__lookupGetter__("x")() + " " + Object.create(null).__proto__ + " " + ({ __proto__: o }).x);   // true 1 undefined 1 — геттер перечисляемый; __lookupGetter__ идёт по прототипам; без прототипа нет и __proto__
+```
+
+| Что | Шаги | Коротко |
+| --- | --- | --- |
+| `escape` | B.2.1.1: 4, 6.c.ii | латиница, цифры и `@*_+-./` — как есть; меньше 256 — `%XX`, остальное — `%uXXXX` |
+| `substr` | B.2.2.1: 7 | начало и длина; отрицательное начало — с конца |
+| `getYear`, `setYear` | B.2.3.1: 5; B.2.3.2: 6 | год минус 1900; MakeFullYear: 0…99 — 1900-е |
+| `__defineGetter__` | 20.1.3.9.1: 2, 3 | не функция — TypeError; аксессор перечисляемый и настраиваемый |
+
+<Remember>
+MDN о `RegExp.$1` и соседях: «Avoid using these static properties» — их переписывает любой удачный поиск на странице, а в
+ECMA-262 их нет. Замены: `escape` → `encodeURIComponent`, `substr` → `slice`, `getYear` → `getFullYear`,
+`__defineGetter__` → `get` в литерале. Меняя кодировку, меняйте и чтение: `decodeURIComponent` не читает `%FC`.
+</Remember>
+
+## Нестрогий код и браузер
+
+```js
+var seen = typeof early;
+{ function early() {} }
+try { throw 1; } catch (e) { var e = 2; }
+console.log(seen + " " + typeof early + " " + e);   // undefined function undefined — у функции в блоке внешнее имя пусто до объявления; var e = 2 записал в параметр catch
+const all = document.all;
+console.log(typeof all + " " + Boolean(all) + " " + (all == null) + " " + (all === undefined) + " " + ((all ?? 0) === all));   // undefined false true false true — слот видят typeof, ToBoolean и ==, а === и ?? — нет
+function get() { return {}; }
+function who() { return who.caller.name; }
+function outer() { return who(); }
+const run = (code) => { try { (0, eval)(code); return "да"; } catch (e) { return e.name; } };
+console.log(outer() + " " + run("get() = 1") + " " + run("get() ??= 1"));   // outer ReferenceError SyntaxError — у обычной нестрогой функции caller — кто вызвал; f() = 1 бросает при выполнении, ??= — сразу
+```
+
+| Что | Шаги | Коротко |
+| --- | --- | --- |
+| функция в блоке | 16.1.7: 12.b.ii.2.a.ii.2.a, 12.b.ii.2.a.ii.3 | внешний `var` — `undefined`; при объявлении — копия; только нестрогий код |
+| `var e` в `catch (e)` | 14.15.1; B.3.4 | только простое имя, и в строгом коде тоже; запись — в параметр |
+| `document.all` | 7.1.2: 3; 7.2.13: 4; 13.5.3.1: 12 | ложен, `== null`, `typeof` — `"undefined"` |
+| вызов слева от `=` | B.3.9 | `=`, `+=`, `++` — вызов и ReferenceError; `??=` и `&&=` — SyntaxError |
+
+<Remember>
+Примечание к приложению B: «Programmers should not use or assume the existence of these features and behaviours when
+writing new ECMAScript code». Своих `caller` и `arguments` у функций нет — это аксессоры `Function.prototype`; у строгой
+функции `arguments.callee` бросает. Chrome против HTML (8.1.6.1): приватное поле на `window` и `location` добавляется,
+хотя должен быть TypeError.
+</Remember>
+
+<Homework>
+1. Не запуская, назовите вывод: `typeof document.all`; `"mugallym".substr(-3, 2)`; `new Date(1999, 0).getYear()`;
+   `escape("@_ä ")`; `eval("1; with ({}) {}")`. Объясните и проверьте.
+2. Почему каждая строка бросает и на каком шаге: `/a/.compile(/b/, "g")`; `({}).__defineSetter__("x", "f")`;
+   `(function () { "use strict"; return arguments.callee; })()`; `with (null) {}`;
+   `Object.prototype.__lookupGetter__.call(null, "x")`?
+3. Напишите `toUtf8(old)`: строку, которую когда-то записал `escape`, перепишите в запись `encodeURIComponent`. Проверьте
+   `toUtf8(escape("dünýä"))` — «d%C3%BCn%C3%BD%C3%A4» и `toUtf8(escape("😀"))` — «%F0%9F%98%80». Почему
+   `decodeURIComponent(escape("ü"))` бросает?
+4. Перепишите для модуля:
+   `function total(list) { with (Math) return list.length ? max(0, list[0]) + arguments.callee(list.slice(1)) : 0; }`.
+   Проверьте `total([3, -1, 4])` — 7 — в скрипте и в модуле. Что модуль сделает со старой версией и почему?
+</Homework>
+
+<Sources>
+По материалам [MDN Web Docs](https://developer.mozilla.org/en-US/docs/Web/JavaScript/Reference/Deprecated_and_obsolete_features)
+(Deprecated and obsolete features, with, escape(), String.prototype.substr(), Date.prototype.getYear(),
+авторы — Mozilla Contributors), лицензия [CC BY-SA 2.5](https://creativecommons.org/licenses/by-sa/2.5/); главный источник
+дня — спецификация [ECMA-262 2026](https://tc39.es/ecma262/2026/); к последнему разделу —
+[HTML Living Standard](https://html.spec.whatwg.org/multipage/webappapis.html#the-hostensurecanaddprivateelement-implementation).
+Эта страница — [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/),
+условия целиком в [LICENSE](../../LICENSE).
+</Sources>

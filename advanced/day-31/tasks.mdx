@@ -1,0 +1,243 @@
+---
+title: День 31 — задания
+---
+
+# День 31. Задания
+
+<Subtitle>Уроки 2 и 3, 90 минут. Разминка — 20 минут, основные — 50 минут, со звёздочкой — 20 минут. Открыта спецификация [tc39.es/ecma262/2026](https://tc39.es/ecma262/2026/) и консоль Chrome. Код пишем рядом с index.html лекции: блок — это main.js, обычный скрипт, не модуль. Каждое «почему» — с номером раздела и шага.</Subtitle>
+
+## Разминка
+
+<Task title="1. Три режима" level="easy" time="7">
+<Goal>знать, что пропускает нестрогий скрипт и что отрезает строгий код.</Goal>
+
+```js
+const run = (code) => { try { (0, eval)(code); return "да"; } catch (e) { return e.name; } };
+console.log(run("x = 017"), run('"use strict"; x = 017'), run("x = 0o17"), run('"use strict"; x = "\\08"'), run("--> c"), run("x = 1 <!-- 2"), run("var a = 1; a --> 0"));
+console.log(run("try {} catch (e) { var e; }"), run("try {} catch ({ e }) { var e; }"), run('"use strict"; try {} catch (e) { var e; }'), run("if (true) function f() {}"), run('"use strict"; if (true) function f() {}'), run("for (var i = 0 in {});"));
+```
+
+<Criteria>
+- предсказаны обе строки;
+- для каждого SyntaxError назван раздел: 12.9.3.1, 12.9.4.1, 14.15.1 или B.3.3;
+- объяснено, почему `1 <!-- 2` и `a --> 0` не бросают, хотя устроены по-разному: первое — комментарий где угодно, второе —
+  `a--` и `>` (B.1.1);
+- сказано, что изменится, если те же строки запустить модулем, и почему `x = 0o17` там — ReferenceError.
+</Criteria>
+</Task>
+
+<Task title="2. with и unscopables" level="easy" time="6">
+<Goal>находить имя внутри with так, как HasBinding.</Goal>
+
+```js
+const length = "своя", at = "своя", map = "своя";
+with ([1, 2, 3]) console.log(length, at, map === "своя", typeof includes, typeof push);
+const o = { x: 1, y: 2, [Symbol.unscopables]: { x: true, y: false } };
+const x = "внешний", y = "внешний";
+with (o) console.log(x, y, typeof toString, Object.getPrototypeOf(Array.prototype[Symbol.unscopables]));
+```
+
+<Criteria>
+- предсказаны обе строки;
+- для `at` и `includes` названы шаги 5–6 раздела 9.1.1.2.1 и сказано, почему `typeof includes` — не ReferenceError;
+- объяснено, почему `y: false` имя не прячет (шаг 6.a);
+- сказано, зачем у списка нет прототипа (23.1.3.41, шаг 1): проверено, что `toString()` внутри
+  `with ({ [Symbol.unscopables]: {} })` уходит наружу и печатает «[object Undefined]».
+</Criteria>
+</Task>
+
+<Task title="3. Старые методы строк и дат" level="easy" time="7">
+<Goal>предсказывать escape, unescape, substr, setYear и HTML-методы.</Goal>
+
+```js
+console.log(escape("a b+c/ü@_"), unescape("%u0041%41%zz%"), "mugallym".substr(2), "mugallym".substr(-100, 2), "mugallym".substr(3, -1));
+const d = new Date(2026, 11, 4);
+console.log(d.getYear(), (d.setYear(26), d.getFullYear()), (d.setYear(100), d.getFullYear()), "x".big(), "x".fontcolor('"red"'), "x".link("a&b"));
+```
+
+<Criteria>
+- предсказаны обе строки;
+- для `unescape` назван шаг B.2.1.2, из-за которого `%zz` и одинокий `%` остаются собой (5.b.vi);
+- для трёх `substr` названы шаги B.2.2.1: 7, 9, 10, 11;
+- объяснено, почему `setYear(26)` дал 1926, а `setYear(100)` — 100 (B.2.3.2, шаг 6).
+</Criteria>
+</Task>
+
+## Основные задания
+
+<Task title="4. Старая и новая запись" level="medium" time="12">
+<Goal>читать строку, которую могли записать и escape, и encodeURIComponent.</Goal>
+
+Напишите `decodeAny(s)`: сначала `decodeURIComponent`; если он бросил URIError — `unescape`.
+
+<Example>
+```js
+decodeAny("d%C3%BCn%C3%BD%C3%A4");    // "dünýä"
+decodeAny("d%FCn%FD%E4");             // "dünýä"
+decodeAny("%F0%9F%98%80");            // "😀"
+decodeAny("%uD83D%uDE00");            // "😀"
+decodeAny("a%2Fb%3F");                // "a/b?"
+decodeAny("100%25 %E4%20");           // "100% ä "
+decodeAny("a+b");                     // "a+b"
+```
+</Example>
+
+<Criteria>
+- все строки примера дают то, что в комментариях;
+- объяснено, почему `decodeURIComponent` бросает на «%FC» и на «%E4%20»: это не байты UTF-8;
+- объяснено по B.2.1.2 (шаг 5.b.vi), почему `unescape("%zz")` возвращает «%zz»;
+- найдена строка, которую `decodeAny` читает не так: `escape("Ã¤")` — «%C3%A4», а прочитается «ä»; сказано, почему старую и
+  новую запись без пометки не различить.
+</Criteria>
+</Task>
+
+<Task title="5. «Карточки 2.0»: геттер без __defineGetter__" level="medium" time="13">
+<Goal>заменить старые методы аксессоров, не меняя их поведения.</Goal>
+
+Напишите `defineGetter(obj, key, getter)` — замену `__defineGetter__` через `Object.defineProperty`, и
+`lookupGetter(obj, key)` — замену `__lookupGetter__`. Атрибуты, ошибки и поиск по цепочке — как в 20.1.3.9.1 и 20.1.3.9.3.
+
+<Example>
+```js
+const err = (f) => { try { f(); return "без ошибки"; } catch (e) { return e.name; } };
+const deck = { words: ["kitap", "suw", "mugallym"], shown: 0 };
+defineGetter(deck, "left", function () { return this.words.length - this.shown; });
+deck.shown = 1;
+deck.left;                                                                     // 2
+JSON.stringify(Object.getOwnPropertyDescriptor(deck, "left"), ["enumerable", "configurable"]);   // "{\"enumerable\":true,\"configurable\":true}"
+lookupGetter(Object.create(deck), "left") === deck.__lookupGetter__("left");   // true
+typeof lookupGetter(deck, "words");                                            // "undefined"
+const shadow = Object.create(deck);
+Object.defineProperty(shadow, "left", { value: 0 });
+typeof lookupGetter(shadow, "left");                                           // "undefined"
+[err(() => defineGetter({}, "x", 1)), err(() => lookupGetter(null, "x"))];     // ["TypeError", "TypeError"]
+```
+</Example>
+
+<Criteria>
+- все строки примера дают то, что в комментариях;
+- у каждой проверки подписан шаг: 20.1.3.9.1, шаги 2–3; 20.1.3.9.3, шаги 1 и 3.b–3.c;
+- объяснено, почему `Object.defineProperty` с одним `get` дал бы неперечисляемый аксессор;
+- проверено, что для тех же аргументов `defineGetter` и `__defineGetter__` оставляют одинаковые дескрипторы.
+</Criteria>
+</Task>
+
+<Task title="6. substr без substr" level="medium" time="13">
+<Goal>повторить старый метод новыми средствами по его шагам.</Goal>
+
+Напишите `cut(s, start, length)` через `slice`: тот же результат, что у `s.substr(start, length)`, при любых аргументах.
+
+<Example>
+```js
+cut("mugallym", -5, 3);         // "all"
+cut("mugallym", 3);             // "allym"
+cut("mugallym", -100, 2);       // "mu"
+cut("mugallym", 2, -1);         // ""
+cut("mugallym", 6, Infinity);   // "ym"
+cut("mugallym", NaN, 2.9);      // "mu"
+[-9, -1, 0, 4, 9].flatMap((a) => [undefined, -2, 0, 3, Infinity].map((l) => cut("kitap", a, l) === "kitap".substr(a, l))).every(Boolean);   // true
+```
+</Example>
+
+<Criteria>
+- все строки примера дают то, что в комментариях;
+- у каждой ветки подписан шаг B.2.2.1: 5–8, 9–10, 11;
+- объяснено, почему `slice(start, length)` не годится: второй аргумент `slice` — конец, а отрицательный считается с конца;
+- проверено на 1000 случайных наборах (с NaN, ±Infinity, дробями), что `cut` и `substr` совпадают.
+</Criteria>
+</Task>
+
+<Task title="7. Номер без RegExp.$1" level="medium" time="12">
+<Goal>брать группы из результата поиска, а не из общего состояния.</Goal>
+
+Напишите `parseTel(s)`: первая запись вида «812-34» в строке — объект `{ code, num }` из именованных групп, или `null`.
+
+<Example>
+```js
+function oldTel(s) { /(\d{3})-(\d{2})/.test(s); return RegExp.$1 + "/" + RegExp.$2; }
+parseTel("tel 812-34");                                 // { code: "812", num: "34" }
+parseTel("нет номера");                                 // null
+parseTel("1234-567");                                   // { code: "234", num: "56" }
+[oldTel("993-12"), oldTel("нет номера")];               // ["993/12", "993/12"]
+"993-12 и 812-34".match(/\d{3}-\d{2}/g).map(parseTel);  // [{ code: "993", num: "12" }, { code: "812", num: "34" }]
+```
+</Example>
+
+<Criteria>
+- все строки примера дают то, что в комментариях;
+- объяснено, почему `oldTel("нет номера")` вернул прошлый номер: неудачный поиск статические свойства не трогает;
+- сказано, что `parseTel` тоже переписывает `RegExp.$1`, — проверено; почему MDN советует «Avoid using these static properties»;
+- объяснено, почему шаблон с флагом `g`, вынесенный из функции, сломал бы последнюю строку.
+</Criteria>
+</Task>
+
+## Со звёздочкой
+
+<Task title="8. HasBinding по тексту" level="hard" time="10">
+<Goal>исполнить поиск имени в with без with.</Goal>
+
+По [9.1.1.2.1](https://tc39.es/ecma262/2026/#sec-object-environment-records-hasbinding-n) напишите `seesInWith(obj, name)`:
+найдёт ли `with (obj)` имя `name` в самом объекте. Без `with` и `eval`.
+
+<Example>
+```js
+seesInWith([], "map");                                                         // true
+seesInWith([], "at");                                                          // false
+seesInWith([], "nothing");                                                     // false
+seesInWith(Object.create({ a: 1 }), "a");                                      // true
+seesInWith({ a: 1, [Symbol.unscopables]: { a: 0 } }, "a");                     // true
+seesInWith({ a: 1, [Symbol.unscopables]: null }, "a");                         // true
+seesInWith({ length: 1, [Symbol.unscopables]: "ab" }, "length");               // true
+seesInWith({ a: 1, [Symbol.unscopables]: Object.assign(() => {}, { a: true }) }, "a");   // false
+seesInWith(Object.create({ a: 1, [Symbol.unscopables]: { a: 1 } }), "a");      // false
+```
+</Example>
+
+<Criteria>
+- все строки примера дают то, что в комментариях;
+- у каждой ветки подписан шаг 9.1.1.2.1: 2–3, 5, 6, 6.a–6.b, 7;
+- проверено на 10 000 случайных объектах против настоящего `with` (`new Function` с `with` внутри): ответы совпадают;
+- объяснено через Proxy, в каком порядке `with` спрашивает объект: `has`, потом `get` для `Symbol.unscopables`, потом `get`
+  для имени в списке;
+- найдено, где Chrome спрашивает меньше текста: при чтении и записи второго `has` нет, хотя его требуют 9.1.1.2.6 и 9.1.1.2.5
+  (шаг 2 в обоих).
+</Criteria>
+</Task>
+
+<Task title="9. unescape по тексту" level="hard" time="10">
+<Goal>исполнить старую функцию по шагам и найти её края.</Goal>
+
+По [B.2.1.2](https://tc39.es/ecma262/2026/#sec-unescape-string) напишите `myUnescape(string)` без `unescape`. Текст обещает:
+«each escape sequence of the sort that might be introduced by the escape function is replaced with the code unit that it
+represents».
+
+<Example>
+```js
+myUnescape("%u0041%41");    // "AA"
+myUnescape("%u00e4%E4");    // "ää"
+myUnescape("x%u0041");      // "xA"
+myUnescape("%u004");        // "%u004"
+myUnescape("%u004G1");      // "%u004G1"
+myUnescape("%U0041");       // "%U0041"
+myUnescape("%4");           // "%4"
+myUnescape("%%41");         // "%A"
+myUnescape(12);             // "12"
+```
+</Example>
+
+<Criteria>
+- все строки примера дают то, что в комментариях;
+- у каждой ветки подписан шаг B.2.1.2: 1, 5.b.iii, 5.b.iv, 5.b.vi;
+- проверено на 20 000 случайных строках из «%», «u», цифр и букв, что `myUnescape` и `unescape` совпадают;
+- объяснено, почему «%u004» остаётся собой (шаг 5.b.iii: k + 5 < len) и почему «%%41» — это «%A».
+</Criteria>
+</Task>
+
+<Sources>
+По материалам [MDN Web Docs](https://developer.mozilla.org/en-US/docs/Web/JavaScript/Reference/Deprecated_and_obsolete_features)
+(Deprecated and obsolete features, with, escape(), unescape(), String.prototype.substr(),
+авторы — Mozilla Contributors), лицензия [CC BY-SA 2.5](https://creativecommons.org/licenses/by-sa/2.5/); главный источник
+дня — спецификация [ECMA-262 2026](https://tc39.es/ecma262/2026/).
+Эта страница — [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/),
+условия целиком в [LICENSE](../../LICENSE).
+</Sources>

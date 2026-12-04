@@ -30,7 +30,14 @@
 // 1 — five outputs to predict; 2 — five errors with the texts of Chrome and their steps; 3 — the reference toUtf8(old)
 // for text of escape; 4 — the reference total(list) without with and callee, in a script and a module, and what a module
 // does with the old one; their English quotes (two of ECMA-262 and one of MDN in their places), what they retell, the 12
-// rows of their tables, the steps and numbers those rows name, and the footer.
+// rows of their tables, the steps and numbers those rows name, and the footer. The tasks: the 3 blocks to predict print
+// what EXPECT says; every line of the 6 examples holds with the reference solutions (SOLUTIONS, an awaited check inside an
+// async function — a classic script has no top-level await) and every wrong solution of WRONG fails at least one line of
+// its example; the experiments of the criteria — the same lines as a module, a list with a prototype hiding toString,
+// setYear and unescape at their edges, escape("Ã¤") read back as ä, the descriptors of defineGetter, cut against substr
+// on 1000 random sets, RegExp.$1 after parseTel and a shared pattern with g, seesInWith against a real with on 10 000
+// objects and the traps a with asks (Chrome against the text: no second has), myUnescape against unescape on 20 000
+// strings; their quotes in place, the titles and goals, the conditions and criteria, the minutes, the links and the footer.
 // MDN is read from tools/.cache/mdn-day-31 — the 37 pages of the plan, at one commit of mdn/content (02.12.2026, the hash
 // is in its file COMMIT). To get the pages again:
 // https://raw.githubusercontent.com/mdn/content/<COMMIT>/files/en-us/web/javascript/<path>/index.md
@@ -255,6 +262,129 @@ const mod = (code) => import("data:text/javascript," + encodeURIComponent(code))
 const re = /a/;
 Promise.all([mod("with ({}) {}"), mod("<!-- x")]).then((m) => console.log([...m, run(() => new RegExp("a{", "u")), run(() => re.compile(/c/, "g")), run(() => ({}).__defineGetter__("x", 1)), run(() => (function () { "use strict"; return arguments.callee; })()), run(() => (0, eval)('"use strict"; if (true) function f() {}')), run(() => (0, eval)("function get() { return {}; } get() = 1"))].join(" | ")));`;
 
+// a block of the tasks without an example: its output by "tasks #index" (js blocks of the page); the tasks ask to predict
+// these (Chrome, Russian context, Ashgabat)
+const EXPECT = {
+  'tasks #0': ['да SyntaxError да SyntaxError да да да', 'да SyntaxError да да SyntaxError да'],
+  'tasks #1': ['3 своя false undefined function', 'внешний 2 function null'],
+  'tasks #2': ['a%20b+c/%FC@_ AA%zz% gallym mu ', '126 1926 100 <big>x</big> <font color="&quot;red&quot;">x</font> <a href="a&b">x</a>'],
+};
+// reference solutions of the tasks: every "expression;   // value" line of an example must give the comment; the check is
+// awaited, so a line may await too
+const SOLUTIONS = {
+  decodeAny: `function decodeAny(s) {
+  try {
+    return decodeURIComponent(s);
+  } catch (e) {
+    if (e instanceof URIError) return unescape(s);
+    throw e;
+  }
+}`,
+  defineGetter: `function defineGetter(obj, key, getter) {
+  if (typeof getter !== "function") throw new TypeError("getter is not a function");
+  Object.defineProperty(obj, key, { get: getter, enumerable: true, configurable: true });
+}`,
+  lookupGetter: `function lookupGetter(obj, key) {
+  if (obj == null) throw new TypeError("not an object");
+  for (let o = Object(obj); o !== null; o = Object.getPrototypeOf(o)) {
+    const d = Object.getOwnPropertyDescriptor(o, key);
+    if (d) return d.get;
+  }
+}`,
+  cut: `function cut(s, start, length) {
+  const size = s.length;
+  let from = Math.trunc(start) || 0;
+  if (from < 0) from = Math.max(size + from, 0);
+  from = Math.min(from, size);
+  const len = length === undefined ? size : Math.min(Math.max(Math.trunc(length) || 0, 0), size);
+  return s.slice(from, Math.min(from + len, size));
+}`,
+  parseTel: String.raw`function parseTel(s) {
+  const m = /(?<code>\d{3})-(?<num>\d{2})/.exec(s);
+  return m ? { ...m.groups } : null;
+}`,
+  seesInWith: `function seesInWith(obj, name) {
+  if (!(name in obj)) return false;
+  const unscopables = obj[Symbol.unscopables];
+  if (unscopables !== null && (typeof unscopables === "object" || typeof unscopables === "function")) {
+    if (unscopables[name]) return false;
+  }
+  return true;
+}`,
+  myUnescape: `function myUnescape(string) {
+  string = String(string);
+  const len = string.length;
+  let R = "", k = 0;
+  while (k < len) {
+    let C = string[k];
+    if (C === "%") {
+      let hexDigits = "", optionalAdvance = 0;
+      if (k + 5 < len && string[k + 1] === "u") { hexDigits = string.slice(k + 2, k + 6); optionalAdvance = 5; }
+      else if (k + 3 <= len) { hexDigits = string.slice(k + 1, k + 3); optionalAdvance = 2; }
+      if (hexDigits !== "" && /^[0-9A-Fa-f]+$/.test(hexDigits)) { C = String.fromCharCode(parseInt(hexDigits, 16)); k += optionalAdvance; }
+    }
+    R += C;
+    k++;
+  }
+  return R;
+}`,
+};
+// wrong solutions: [the function, what is wrong, a piece of the reference solution, what stands there instead]; each must
+// fail at least one line of the example
+const WRONG = [
+  ['decodeAny', 'unescape only', 'return decodeURIComponent(s);', 'return unescape(s);'],
+  ['decodeAny', 'decodeURI', 'return decodeURIComponent(s);', 'return decodeURI(s);'],
+  ['decodeAny', 'no fallback', '    if (e instanceof URIError) return unescape(s);\n', ''],
+  ['decodeAny', 'the string back', 'return unescape(s);', 'return s;'],
+  ['decodeAny', 'plus as a space', 'return decodeURIComponent(s);', 'return decodeURIComponent(s.replaceAll("+", " "));'],
+  ['decodeAny', 'unescape before decodeURIComponent', 'return decodeURIComponent(s);', 'return decodeURIComponent(unescape(s));'],
+  ['defineGetter', 'not enumerable', 'get: getter, enumerable: true, configurable: true', 'get: getter'],
+  ['defineGetter', 'a data property', '{ get: getter,', '{ value: getter,'],
+  ['lookupGetter', 'own properties only', 'o = Object.getPrototypeOf(o)', 'o = null'],
+  ['lookupGetter', 'past a data property', 'if (d) return d.get;', 'if (d && d.get) return d.get;'],
+  ['lookupGetter', 'no check of null', '  if (obj == null) throw new TypeError("not an object");\n', ''],
+  ['cut', 'the length as the end', 's.slice(from, Math.min(from + len, size))', 's.slice(from, len)'],
+  ['cut', 'a negative start is 0', 'if (from < 0) from = Math.max(size + from, 0);', 'if (from < 0) from = 0;'],
+  ['cut', 'no length means none', 'length === undefined ? size : ', ''],
+  ['cut', 'NaN is not 0', 'Math.trunc(start) || 0', 'Math.trunc(start)'],
+  ['cut', 'the length is rounded', 'Math.trunc(length) || 0', 'Math.round(length) || 0'],
+  ['parseTel', 'RegExp.$1 after test', String.raw`const m = /(?<code>\d{3})-(?<num>\d{2})/.exec(s);
+  return m ? { ...m.groups } : null;`, String.raw`/(\d{3})-(\d{2})/.test(s);
+  return { code: RegExp.$1, num: RegExp.$2 };`],
+  ['parseTel', 'no null', 'return m ? { ...m.groups } : null;', 'return { ...m?.groups };'],
+  ['parseTel', 'any number of digits', String.raw`(?<num>\d{2})`, String.raw`(?<num>\d+)`],
+  ['parseTel', 'a shared pattern with g', String.raw`const m = /(?<code>\d{3})-(?<num>\d{2})/.exec(s);`, String.raw`const m = (parseTel.re ??= /(?<code>\d{3})-(?<num>\d{2})/g).exec(s);`],
+  ['seesInWith', 'own properties only', '!(name in obj)', '!Object.hasOwn(obj, name)'],
+  ['seesInWith', 'in instead of the value', 'if (unscopables[name]) return false;', 'if (name in unscopables) return false;'],
+  ['seesInWith', 'a string list is read', 'if (unscopables !== null && (typeof unscopables === "object" || typeof unscopables === "function")) {', 'if (unscopables != null) {'],
+  ['seesInWith', 'a function list is ignored', ' || typeof unscopables === "function"', ''],
+  ['seesInWith', 'null is not checked', 'unscopables !== null && ', ''],
+  ['seesInWith', 'the name is not looked for first', '  if (!(name in obj)) return false;\n', ''],
+  ['myUnescape', 'k + 5 <= len', 'k + 5 < len', 'k + 5 <= len'],
+  ['myUnescape', 'U is taken too', 'string[k + 1] === "u"', 'string[k + 1].toLowerCase() === "u"'],
+  ['myUnescape', 'parseInt without a check', '/^[0-9A-Fa-f]+$/.test(hexDigits)', '!Number.isNaN(parseInt(hexDigits, 16))'],
+  ['myUnescape', 'no advance', 'k += optionalAdvance;', ''],
+  ['myUnescape', 'k + 3 < len', 'k + 3 <= len', 'k + 3 < len'],
+  ['myUnescape', 'no ToString', 'string = String(string);', ''],
+];
+const checkable = (code, wrong) => {
+  const sol = { ...SOLUTIONS, ...wrong };
+  const names = Object.keys(sol).filter((n) => code.includes(`${n}(`));
+  const lines = code.split('\n').map((line) => {
+    const m = line.match(/^(\s*)(?!const |let |function )(\S.*?);\s*\/\/\s*(.+?)(?:\s+—.*)?$/);
+    return m ? `${m[1]}await __check(${JSON.stringify(m[2])}, async () => (${m[2]}), ${JSON.stringify(m[3])});` : line;
+  });
+  return `async function __check(text, fn, want) {
+  let got; try { got = JSON.stringify(await fn()); } catch (e) { got = "THROW " + e.name; }
+  const exp = JSON.stringify((0, eval)("(" + want + ")"));
+  console.log((got === exp ? "EX-OK " : "EX-BAD ") + text + " = " + got + (got === exp ? "" : ", comment: " + want));
+}
+${names.map((n) => sol[n]).join('\n')}
+(async () => {
+${lines.join('\n')}
+})();`;
+};
+
 (async () => {
   const b = await chromium.launch({ headless: true, channel: 'chrome' });
   console.log(`chrome ${b.version()}`);
@@ -275,6 +405,9 @@ Promise.all([mod("with ({}) {}"), mod("<!-- x")]).then((m) => console.log([...m,
   await src.goto(builtSite.urlOfFile(path.join(DAY, 'student.html')));
   const notesBlocks = await src.evaluate(() => [...document.querySelectorAll('pre.code')].map((pre) => ({ js: pre.matches('.js'), file: pre.dataset.file || null, code: pre.textContent })));
   const notesText = await src.evaluate(() => document.querySelector('.container').innerText);
+  await src.goto(builtSite.urlOfFile(path.join(DAY, 'tasks.html')));
+  const taskBlocks = await src.evaluate(() => [...document.querySelectorAll('pre.code.js')].map((pre) => ({ code: pre.textContent, file: pre.dataset.file || null, example: !!pre.closest('.example'), box: !!(pre.nextElementSibling && pre.nextElementSibling.matches('.result-box')) })));
+  const tasksText = await src.evaluate(() => document.querySelector('.container').innerText);
   await ctx0.close();
   // the whole page as text without tags: the answers of the self-check are hidden and have no innerText
   const lectureHtml = builtSite.htmlOfFile(path.join(DAY, 'lecture.html'));
@@ -526,6 +659,101 @@ Promise.all([inModule(OLD), inModule(NEW)]).then((m) => console.log([inScript(OL
       `student homework 4: the old total gives 7 in a script and is a SyntaxError in a module (with, 14.11.1); the reference without with and callee gives 7 in both ${JSON.stringify(hw4)}`);
     homework.push(hw1, hw2, hw3, hw4, HW3, HW4, OLD);
   }
+
+  // the tasks: the blocks to predict print what EXPECT says; every line of an example holds with the reference solution,
+  // every wrong solution fails at least one line (the lines run inside an async function: a classic script has no top-level await)
+  const taskOutputs = [];
+  const lineCount = (code) => (code.match(/await __check\(/g) || []).length;
+  {
+    check(taskBlocks.length === 9 && taskBlocks.filter((x) => x.example).length === 6 && taskBlocks.every((x) => !x.file && !x.box)
+      && tasksText.includes('Код пишем рядом с index.html лекции: блок — это main.js, обычный скрипт, не модуль.'),
+    `tasks: 9 js blocks — 6 examples, 3 to predict; no files, no result-box; main.js next to the index.html of the lecture (${taskBlocks.length})`);
+    for (const [i, blk] of taskBlocks.entries()) {
+      const code = blk.example ? checkable(blk.code) : blk.code;
+      const want = blk.example ? null : EXPECT[`tasks #${i}`];
+      const out = await runFolder(b, page(code), { lines: want ? want.length : lineCount(code) });
+      if (!quiet) { console.log(`\n--- tasks #${i}${blk.example ? ' (example)' : ''}: ${blk.code.split(LF)[0].slice(0, 70)}`); for (const l of out) console.log(`    > ${l}`); }
+      if (blk.example) {
+        for (const l of out.filter((x) => x.startsWith('EX-'))) check(l.startsWith('EX-OK'), `tasks #${i} example: ${l.slice(l.indexOf(' ') + 1)}`);
+        check(out.length > 0 && out.every((l) => l.startsWith('EX-')) && out.length === lineCount(code), `tasks #${i} example runs with the reference solution: ${out.length} lines`);
+      } else { check(!!want && same(out, want), `tasks #${i} ${blk.code.split(LF)[0].slice(0, 60)}: ${JSON.stringify(out)}`); taskOutputs.push(...out); }
+    }
+    const counts = taskBlocks.filter((x) => x.example).map((x) => lineCount(checkable(x.code)));
+    check(same(counts, [7, 6, 7, 5, 9, 9]), `tasks: the examples have 7, 6, 7, 5, 9 and 9 lines ${JSON.stringify(counts)}`);
+    for (const [name, what, from, to] of WRONG) {
+      const blk = taskBlocks.find((x) => x.example && x.code.includes(`${name}(`));
+      const ok = !!blk && SOLUTIONS[name].split(from).length === 2;
+      const out = ok ? await runFolder(b, page(checkable(blk.code, { [name]: SOLUTIONS[name].replace(from, () => to) })), { lines: lineCount(checkable(blk.code)), ms: 3000 }) : [];
+      const failed = out.filter((l) => l.startsWith('EX-BAD') || l.startsWith('Uncaught')).length;
+      check(ok && failed > 0, `tasks, wrong solution of ${name} — ${what}: the example rejects it (${ok ? `${failed} lines` : 'the piece is not in the reference solution'})`);
+    }
+  }
+
+  // the tasks: the experiments of the criteria
+  {
+    const t1 = await one(`const mod = (code) => import("data:text/javascript," + encodeURIComponent(code)).then(() => "да", (e) => e.name);
+Promise.all(["x = 017", "x = 0o17", "--> c", "x = 1 <!-- 2", "var a = 1; a --> 0", "try {} catch (e) { var e; }", "if (true) function f() {}", "for (var i = 0 in {});"].map(mod)).then((m) => console.log(m.join(" ")));`);
+    check(t1 === 'SyntaxError ReferenceError SyntaxError SyntaxError да да SyntaxError SyntaxError',
+      `task 1: as a module — 017, both HTML comments, a function in if and an initializer in for-in are SyntaxErrors, x = 0o17 a ReferenceError (no x, strict code); a-- > 0 and var e in catch (e) stay ${JSON.stringify(t1)}`);
+    const t2 = await one(`const run = (f) => { try { return f(); } catch (e) { return e.name; } };
+const a = { [Symbol.unscopables]: {} }, b = { [Symbol.unscopables]: Object.create(null) };
+let r1, r2;
+with (a) r1 = toString();
+with (b) r2 = toString();
+console.log(r1, r2, run(() => { with ([]) return includes; }), run(() => { with ([]) return typeof includes; }));`);
+    check(t2 === '[object Undefined] [object Object] ReferenceError undefined',
+      `task 2: a list with a prototype hides toString — it goes out and runs without this; a list without one does not; includes is a ReferenceError, typeof includes "undefined" ${JSON.stringify(t2)}`);
+    const t3 = await one('console.log([0, 26, 99, 99.9, 100, -1].map((y) => { const d = new Date(2026, 0); d.setYear(y); return d.getFullYear(); }).join(), unescape("%"), unescape("%zz"), "mugallym".substr(3, -1) === "");');
+    check(t3 === '1900,1926,1999,1999,100,-1 % %zz true', `task 3: setYear makes 0…99 the 1900s and leaves 100 and −1; a lone % and %zz stay ${JSON.stringify(t3)}`);
+    const t4 = await one(`${SOLUTIONS.decodeAny}
+const run = (f) => { try { return f(); } catch (e) { return e.name; } };
+console.log(escape("Ã¤"), decodeAny(escape("Ã¤")), unescape(escape("Ã¤")), run(() => decodeURIComponent("%FC")), run(() => decodeURIComponent("%E4%20")), unescape("%zz"));`);
+    check(t4 === '%C3%A4 ä Ã¤ URIError URIError %zz', `task 4: escape("Ã¤") is %C3%A4, which decodeAny reads as ä; %FC and %E4%20 are no UTF-8 ${JSON.stringify(t4)}`);
+    const t5 = await one(`${SOLUTIONS.defineGetter}
+const g = function () { return 1; }, a = {}, b = {}, c = {};
+defineGetter(a, "x", g); b.__defineGetter__("x", g); Object.defineProperty(c, "x", { get: g });
+const same = (p, q) => ["get", "set", "enumerable", "configurable"].every((k) => p[k] === q[k]);
+const d = (o) => Object.getOwnPropertyDescriptor(o, "x");
+console.log(same(d(a), d(b)), d(c).enumerable, d(c).configurable);`);
+    check(t5 === 'true false false', `task 5: defineGetter and __defineGetter__ leave the same descriptor; defineProperty with get alone — neither enumerable nor configurable ${JSON.stringify(t5)}`);
+    const t6 = await one(`${SOLUTIONS.cut}
+let seed = 19; const rnd = (k) => { seed = (seed * 1103515245 + 12345) % 2147483648; return Math.floor(seed / 65536) % k; };
+const odd = [NaN, Infinity, -Infinity, undefined, -0, 0.5, -2.5, 1e9, -1e9];
+const arg = () => (rnd(3) ? rnd(25) - 12 + (rnd(4) ? 0 : rnd(10) / 10) : odd[rnd(odd.length)]);
+let bad = 0; for (let i = 0; i < 1000; i++) { const s = ["mugallym", "", "😀ab", "kitap"][rnd(4)], a = arg(), l = arg(); if (cut(s, a, l) !== s.substr(a, l)) bad++; }
+console.log(bad);`);
+    check(t6 === '0', `task 6: cut and substr agree on 1000 random sets with NaN, ±Infinity, undefined, −0 and fractions ${JSON.stringify(t6)}`);
+    const t7 = await one(`${SOLUTIONS.parseTel}\n` + String.raw`parseTel("555-77");
+const a = RegExp.$1;
+parseTel("нет");
+const re = /(?<code>\d{3})-(?<num>\d{2})/g, shared = (s) => { const m = re.exec(s); return m ? m.groups.code : null; };
+console.log(a, RegExp.$1, RegExp.lastMatch, "|", JSON.stringify([shared("tel 812-34"), shared("нет номера"), shared("1234-567"), "993-12 и 812-34".match(/\d{3}-\d{2}/g).map(shared)]));`);
+    check(t7 === '555 555 555-77 | ["812",null,"234",[null,"812"]]', `task 7: parseTel sets RegExp.$1 too, and a failed search leaves it; a shared pattern with g keeps lastIndex — only the last line of the example breaks ${JSON.stringify(t7)}`);
+    const t8 = await one(`${SOLUTIONS.seesInWith}
+const real = new Function("o", "with (o) { try { a; return true; } catch (e) { return false; } }");
+let seed = 13; const rnd = (k) => { seed = (seed * 1103515245 + 12345) % 2147483648; return Math.floor(seed / 65536) % k; };
+const pick = () => [undefined, null, 0, 1, true, "", "x"][rnd(7)];
+const list = () => [undefined, null, "a", { a: pick() }, Object.assign(function () {}, { a: pick() }), Object.create({ a: pick() })][rnd(6)];
+let bad = 0; for (let i = 0; i < 10000; i++) { const proto = rnd(3) ? {} : null; if (proto && rnd(2)) proto.a = pick(); const o = Object.create(proto); if (rnd(2)) o.a = pick(); if (rnd(2)) o[Symbol.unscopables] = list(); else if (proto && rnd(2)) proto[Symbol.unscopables] = list(); if (seesInWith(o, "a") !== real(o)) bad++; }
+const log = [], list2 = new Proxy({ a: false }, { get(t, k) { log.push("list get " + String(k)); return t[k]; } });
+const p = new Proxy({ a: 1, [Symbol.unscopables]: list2 }, { has(t, k) { log.push("has " + String(k)); return k in t; }, get(t, k, r) { log.push("get " + String(k)); return Reflect.get(t, k, r); } });
+new Function("p", "with (p) { typeof a; }")(p);
+const withLog = log.splice(0);
+seesInWith(p, "a");
+const mine = log.splice(0);
+const p2 = new Proxy({ a: 1 }, { has(t, k) { log.push("has " + String(k)); return k in t; }, get(t, k, r) { log.push("get " + String(k)); return Reflect.get(t, k, r); }, set(t, k, v, r) { log.push("set " + String(k)); return Reflect.set(t, k, v, r); } });
+new Function("p", "with (p) { a = 2; }")(p2);
+console.log(bad, JSON.stringify(withLog), JSON.stringify(mine) === JSON.stringify(withLog.slice(0, 3)), JSON.stringify(log));`);
+    check(t8 === '0 ["has a","get Symbol(Symbol.unscopables)","list get a","get a"] true ["has a","get Symbol(Symbol.unscopables)","set a"]',
+      `task 8: seesInWith and a real with agree on 10 000 random objects; with asks has, then get of Symbol.unscopables, then get of the name in the list — seesInWith the same three; Chrome against the text — no second has when reading (9.1.1.2.6, step 2) or writing (9.1.1.2.5, step 2) ${JSON.stringify(t8)}`);
+    const t9 = await one(`${SOLUTIONS.myUnescape}
+let seed = 29; const rnd = (k) => { seed = (seed * 1103515245 + 12345) % 2147483648; return Math.floor(seed / 65536) % k; };
+const chars = "%%%uU0123456789aAfFgGzZ";
+let bad = 0; for (let i = 0; i < 20000; i++) { let s = ""; const n = rnd(12); for (let j = 0; j < n; j++) s += chars[rnd(chars.length)]; if (myUnescape(s) !== unescape(s)) bad++; }
+console.log(bad, unescape("%u004"), unescape("%%41"), unescape("%u004G1"));`);
+    check(t9 === '0 %u004 %A %u004G1', `task 9: myUnescape and unescape agree on 20 000 random strings of %, u, U, digits and letters; %u004 stays, %%41 is %A ${JSON.stringify(t9)}`);
+    taskOutputs.push(t2, t3, t4, t7, t9);
+  }
   await b.close();
 
   // ECMA-262 2026, HTML of 2 December 2026 and the MDN pages of the plan
@@ -656,7 +884,61 @@ Promise.all([inModule(OLD), inModule(NEW)]).then((m) => console.log([inScript(OL
     `student: the footer names the five MDN pages by their titles, ECMA-262 2026 and the HTML Living Standard; MDN is linked once; numbers without links; no bold or italics ${JSON.stringify(nTitles)}`);
   }
 
-  // the steps the lecture, its schemes, the tables of the notes and their homework 2 name
+  // the tasks: their quotes in place, the titles and goals, the conditions and criteria, the minutes, the links, the footer
+  {
+    const corpus = tight([flat(annexes), ...Object.values(M), ...outputs, ...taskOutputs, ...js.map((x) => x.code), ...taskBlocks.map((x) => x.code)].join(' '));
+    const tq = [...tasksText.matchAll(/«([A-Za-z][^»]*)»/g)].map((m) => tight(m[1])).filter((x) => !/[а-яё]/i.test(x) && x.length > 3);
+    const tmissing = tq.filter((x) => !corpus.includes(x));
+    const tt = tight(tasksText);
+    const inPlace = tt.includes(tight('Текст обещает: «each escape sequence of the sort that might be introduced by the escape function is replaced with the code unit that it represents».'))
+      && hasNows(f('sec-unescape-string'), ['It computes a new version of a String value in which each escape sequence of the sort that might be introduced by the escape function is replaced with the code unit that it represents'])
+      && tt.includes(tight('почему MDN советует «Avoid using these static properties»')) && M[R + 'Deprecated_and_obsolete_features'].includes('Avoid using these static properties');
+    check(tq.length === 2 && tmissing.length === 0 && inPlace, `tasks: the quotes in Latin letters — B.2.1.2 and MDN, in their places (not found: ${tmissing.join(' | ') || 'none'}; in place: ${inPlace})`);
+    const flatTasks = tasksText.replace(/\s+/g, ' ');
+    const asks = ['для каждого SyntaxError назван раздел: 12.9.3.1, 12.9.4.1, 14.15.1 или B.3.3;', 'объяснено, почему 1 <!-- 2 и a --> 0 не бросают, хотя устроены по-разному: первое — комментарий где угодно, второе — a-- и > (B.1.1);',
+      'сказано, что изменится, если те же строки запустить модулем, и почему x = 0o17 там — ReferenceError.', 'для at и includes названы шаги 5–6 раздела 9.1.1.2.1 и сказано, почему typeof includes — не ReferenceError;',
+      'объяснено, почему y: false имя не прячет (шаг 6.a);', 'сказано, зачем у списка нет прототипа (23.1.3.41, шаг 1): проверено, что toString() внутри with ({ [Symbol.unscopables]: {} }) уходит наружу и печатает «[object Undefined]».',
+      'для unescape назван шаг B.2.1.2, из-за которого %zz и одинокий % остаются собой (5.b.vi);', 'для трёх substr названы шаги B.2.2.1: 7, 9, 10, 11;', 'объяснено, почему setYear(26) дал 1926, а setYear(100) — 100 (B.2.3.2, шаг 6).',
+      'Напишите decodeAny(s): сначала decodeURIComponent; если он бросил URIError — unescape.', 'объяснено, почему decodeURIComponent бросает на «%FC» и на «%E4%20»: это не байты UTF-8;', 'объяснено по B.2.1.2 (шаг 5.b.vi), почему unescape("%zz") возвращает «%zz»;',
+      'найдена строка, которую decodeAny читает не так: escape("Ã¤") — «%C3%A4», а прочитается «ä»; сказано, почему старую и новую запись без пометки не различить.',
+      'Напишите defineGetter(obj, key, getter) — замену __defineGetter__ через Object.defineProperty, и lookupGetter(obj, key) — замену __lookupGetter__. Атрибуты, ошибки и поиск по цепочке — как в 20.1.3.9.1 и 20.1.3.9.3.',
+      'у каждой проверки подписан шаг: 20.1.3.9.1, шаги 2–3; 20.1.3.9.3, шаги 1 и 3.b–3.c;', 'объяснено, почему Object.defineProperty с одним get дал бы неперечисляемый аксессор;', 'проверено, что для тех же аргументов defineGetter и __defineGetter__ оставляют одинаковые дескрипторы.',
+      'Напишите cut(s, start, length) через slice: тот же результат, что у s.substr(start, length), при любых аргументах.', 'у каждой ветки подписан шаг B.2.2.1: 5–8, 9–10, 11;',
+      'объяснено, почему slice(start, length) не годится: второй аргумент slice — конец, а отрицательный считается с конца;', 'проверено на 1000 случайных наборах (с NaN, ±Infinity, дробями), что cut и substr совпадают.',
+      'Напишите parseTel(s): первая запись вида «812-34» в строке — объект { code, num } из именованных групп, или null.', 'объяснено, почему oldTel("нет номера") вернул прошлый номер: неудачный поиск статические свойства не трогает;',
+      'сказано, что parseTel тоже переписывает RegExp.$1, — проверено; почему MDN советует «Avoid using these static properties»;', 'объяснено, почему шаблон с флагом g, вынесенный из функции, сломал бы последнюю строку.',
+      'напишите seesInWith(obj, name): найдёт ли with (obj) имя name в самом объекте. Без with и eval.', 'у каждой ветки подписан шаг 9.1.1.2.1: 2–3, 5, 6, 6.a–6.b, 7;',
+      'проверено на 10 000 случайных объектах против настоящего with (new Function с with внутри): ответы совпадают;', 'объяснено через Proxy, в каком порядке with спрашивает объект: has, потом get для Symbol.unscopables, потом get для имени в списке;',
+      'найдено, где Chrome спрашивает меньше текста: при чтении и записи второго has нет, хотя его требуют 9.1.1.2.6 и 9.1.1.2.5 (шаг 2 в обоих).', 'напишите myUnescape(string) без unescape.',
+      'у каждой ветки подписан шаг B.2.1.2: 1, 5.b.iii, 5.b.iv, 5.b.vi;', 'проверено на 20 000 случайных строках из «%», «u», цифр и букв, что myUnescape и unescape совпадают;',
+      'объяснено, почему «%u004» остаётся собой (шаг 5.b.iii: k + 5 < len) и почему «%%41» — это «%A».', 'Каждое «почему» — с номером раздела и шага.', 'Открыта спецификация tc39.es/ecma262/2026 и консоль Chrome.'];
+    const titles = [...fs.readFileSync(path.join(DAY, 'tasks.mdx'), 'utf8').matchAll(/<Task title="([^"]+)"[^>]*>\n<Goal>([^<]+)<\/Goal>/g)].map((m) => `${m[1]}: ${m[2]}`);
+    check(same(titles, ['1. Три режима: знать, что пропускает нестрогий скрипт и что отрезает строгий код.', '2. with и unscopables: находить имя внутри with так, как HasBinding.',
+      '3. Старые методы строк и дат: предсказывать escape, unescape, substr, setYear и HTML-методы.', '4. Старая и новая запись: читать строку, которую могли записать и escape, и encodeURIComponent.',
+      '5. «Карточки 2.0»: геттер без __defineGetter__: заменить старые методы аксессоров, не меняя их поведения.', '6. substr без substr: повторить старый метод новыми средствами по его шагам.',
+      '7. Номер без RegExp.$1: брать группы из результата поиска, а не из общего состояния.', '8. HasBinding по тексту: исполнить поиск имени в with без with.', '9. unescape по тексту: исполнить старую функцию по шагам и найти её края.'])
+      && titles.every((t) => flatTasks.includes(t.split(': ').at(-1))),
+    `tasks: the nine titles and goals — each goal is what its example and criteria check ${JSON.stringify(titles.length)}`);
+    check(asks.every((s) => flatTasks.includes(s)), `tasks: the criteria and conditions stand as checked: missing ${asks.filter((s) => !flatTasks.includes(s)).join(' | ') || 'none'} (${asks.length})`);
+    const minutes = [...fs.readFileSync(path.join(DAY, 'tasks.mdx'), 'utf8').matchAll(/<Task title="\d\. [^"]+" level="(easy|medium|hard)" time="(\d+)">/g)].map((m) => [m[1], Number(m[2])]);
+    const sum = (level) => minutes.filter(([l]) => l === level).reduce((a, [, x]) => a + x, 0);
+    check(minutes.length === 9 && sum('easy') === 20 && sum('medium') === 50 && sum('hard') === 20 && flatTasks.includes('Уроки 2 и 3, 90 минут. Разминка — 20 минут, основные — 50 минут, со звёздочкой — 20 минут.'),
+      `tasks: nine tasks, their minutes make 20 + 50 + 20 = 90 (${sum('easy')} + ${sum('medium')} + ${sum('hard')})`);
+    check((flatTasks.match(/все строки примера дают то, что в комментариях/g) || []).length === 6 && (flatTasks.match(/предсказаны обе строки/g) || []).length === 3, 'tasks: the six examples and the three blocks to predict are criteria of their tasks');
+    const tasksHtml = builtSite.htmlOfFile(path.join(DAY, 'tasks.html'));
+    const tNamed = [...tasksHtml.matchAll(/<a href="https:\/\/tc39\.es\/ecma262\/2026\/#([\w.%-]+)">([0-9A-F][0-9.]*)[ <]/g)].map((m) => [decodeURIComponent(m[1]), m[2]]);
+    check(same(tNamed, [['sec-object-environment-records-hasbinding-n', '9.1.1.2.1'], ['sec-unescape-string', 'B.2.1.2']]) && tNamed.every(([id, k]) => num(id) === k) && tasksHtml.includes('<a href="https://tc39.es/ecma262/2026/">tc39.es/ecma262/2026</a>'),
+      `tasks: the two anchors lead to 9.1.1.2.1 and B.2.1.2; the specification is open ${JSON.stringify(tNamed)}`);
+    const tFooter = tasksHtml.slice(tasksHtml.indexOf('<div class="sources">'));
+    const tTitles = [R + 'Deprecated_and_obsolete_features', R + 'Statements/with', G + 'escape', G + 'unescape', G + 'String/substr'].map((p) => (md[p].match(/^title: (.+)$/m) || [])[1]?.replace(/^"|"$/g, ''));
+    check(same(tTitles, ['Deprecated and obsolete features', 'with', 'escape()', 'unescape()', 'String.prototype.substr()'])
+      && flat(tFooter).includes('(Deprecated and obsolete features, with, escape(), unescape(), String.prototype.substr(), авторы — Mozilla Contributors)') && tFooter.includes('авторы — Mozilla Contributors')
+      && tFooter.replace(/\s+/g, ' ').includes('спецификация <a href="https://tc39.es/ecma262/2026/">ECMA-262 2026</a>') && (tasksHtml.match(/developer\.mozilla\.org/g) || []).length === 1
+      && !/<(strong|em)>/.test(tasksHtml.slice(tasksHtml.indexOf('<div class="container'), tasksHtml.indexOf('<div class="sources">'))),
+    `tasks: the footer names the five MDN pages by their titles and ECMA-262 2026; MDN is linked once; no bold or italics ${JSON.stringify(tTitles)}`);
+  }
+
+  // the steps the lecture, its schemes, the tables of the notes, their homework 2 and the criteria of the tasks name
   const steps = [
     ['sec-with-statement-runtime-semantics-evaluation', 'Let obj be ? ToObject', '2'],
     ['sec-with-statement-runtime-semantics-evaluation', 'Let newEnv be NewObjectEnvironment', '4'],
@@ -682,6 +964,22 @@ Promise.all([inModule(OLD), inModule(NEW)]).then((m) => console.log([inScript(OL
     ['sec-escape-string', 'If n < 256, then', '6.c.ii'],
     ['sec-object.prototype.__defineSetter__', 'If IsCallable (setter) is false, throw a TypeError exception', '2'],
     ['sec-object.prototype.__lookupGetter__', 'Let O be ? ToObject (this value)', '1'],
+    ['sec-object.prototype.__lookupGetter__', 'If desc is not undefined, then', '3.b'],
+    ['sec-array.prototype-%symbol.unscopables%', 'Let unscopableList be OrdinaryObjectCreate (null)', '1'],
+    ['sec-unescape-string', 'Set string to ? ToString (string)', '1'],
+    ['sec-unescape-string', 'If k + 5 < len and the code unit at index k + 1', '5.b.iii'],
+    ['sec-unescape-string', 'Else if k + 3 ≤ len, then', '5.b.iv'],
+    ['sec-unescape-string', 'If parseResult is a Parse Node, then', '5.b.vi'],
+    ['sec-string.prototype.substr', 'Let intStart be ? ToIntegerOrInfinity (start)', '5'],
+    ['sec-string.prototype.substr', 'If length is undefined, let intLength be size', '9'],
+    ['sec-string.prototype.substr', 'Set intLength to the result of clamping intLength between 0 and size', '10'],
+    ['sec-string.prototype.substr', 'Let intEnd be min (intStart + intLength, size)', '11'],
+    ['sec-object-environment-records-hasbinding-n', 'If foundBinding is false, return false', '3'],
+    ['sec-object-environment-records-hasbinding-n', 'Let blocked be ToBoolean', '6.a'],
+    ['sec-object-environment-records-hasbinding-n', 'If blocked is true, return false', '6.b'],
+    ['sec-object-environment-records-hasbinding-n', 'Return true', '7'],
+    ['sec-object-environment-records-getbindingvalue-n-s', 'Let value be ? HasProperty (bindingObject, N)', '2'],
+    ['sec-object-environment-records-setmutablebinding-n-v-s', 'Let stillExists be ? HasProperty (bindingObject, N)', '2'],
   ];
   const wrong = steps.filter(([id, needle, s]) => at(id, needle).join() !== s).map(([id, needle, s]) => `${num(id)} «${needle.slice(0, 40)}» ${JSON.stringify(at(id, needle))}≠${s}`);
   check(wrong.length === 0, `ECMA-262: the step numbers the lecture, its schemes, its table, the tables of the notes and their homework 2 name (14.11.2, 9.1.1.2.1, B.2.1.1, B.2.2.1, B.2.3.1, B.2.3.2, B.2.4.1, 20.1.3.9.1–20.1.3.9.3, 10.4.4.6, 16.1.7, 7.1.2, 7.2.13, 13.5.3.1, 7.3.27): ${wrong.join('; ') || 'all right'} (${steps.length})`);
@@ -702,7 +1000,8 @@ Promise.all([inModule(OLD), inModule(NEW)]).then((m) => console.log([inScript(OL
     ['sec-white-space', '12.2'], ['sec-tonumber-applied-to-the-string-type', '7.1.4.1'], ['sec-array.prototype.sort', '23.1.3.30'], ['sec-date.prototype.tostring', '21.4.4.41'], ['sec-escaperegexppattern', '22.2.6.13.1'],
     ['sec-if-statement-runtime-semantics-evaluation', '14.6.2'], ['sec-with-statement', '14.11'], ['sec-object-environment-records-hasbinding-n', '9.1.1.2.1'], ['sec-escape-string', 'B.2.1.1'],
     ['sec-string.prototype.substr', 'B.2.2.1'], ['sec-date.prototype.getyear', 'B.2.3.1'], ['sec-date.prototype.setyear', 'B.2.3.2'], ['sec-globaldeclarationinstantiation', '16.1.7'], ['sec-toboolean', '7.1.2'],
-    ['sec-islooselyequal', '7.2.13'], ['sec-typeof-operator-runtime-semantics-evaluation', '13.5.3.1'], ['sec-object.prototype.__defineSetter__', '20.1.3.9.2'], ['sec-object.prototype.__lookupGetter__', '20.1.3.9.3']];
+    ['sec-islooselyequal', '7.2.13'], ['sec-typeof-operator-runtime-semantics-evaluation', '13.5.3.1'], ['sec-object.prototype.__defineSetter__', '20.1.3.9.2'], ['sec-object.prototype.__lookupGetter__', '20.1.3.9.3'],
+    ['sec-array.prototype-%symbol.unscopables%', '23.1.3.41'], ['sec-unescape-string', 'B.2.1.2'], ['sec-object-environment-records-getbindingvalue-n-s', '9.1.1.2.6'], ['sec-object-environment-records-setmutablebinding-n-v-s', '9.1.1.2.5']];
   const wrongNums = nums.filter(([id, s]) => num(id) !== s).map(([id, s]) => `${id}: ${num(id)}≠${s}`);
   check(wrongNums.length === 0, `ECMA-262: the section numbers named without links (the text and tables of the lecture and the notes, the schemes): ${wrongNums.join('; ') || 'all right'} (${nums.length})`);
 

@@ -211,7 +211,8 @@ one,other | one,few,many
 Языка нет среди доступных — ResolveLocale ([9.2.7](https://tc39.es/ecma402/2026/#sec-resolvelocale), шаг 4)
 берёт DefaultLocale ([6.2.3](https://tc39.es/ecma402/2026/#sec-defaultlocale)), то есть язык браузера. Ошибки нет,
 и паспорт «на туркменском» молча выходит русским. Поэтому `format.js` для `tk` пишет сам — по образцам CLDR, которые
-знает полная ICU в Node 22: «1 minut 15 sekunt», «a, b we c», «2,4 MB». Числа у `tk` пишутся с тем же пробелом и
+знает Node 22 с полной ICU: «1 minut, 15 sekunt», «a, b we c», «2,4 MB». `DurationFormat` в Node 22 нет: слова — у
+единиц `minute` и `second`, склейка — у `ListFormat` с `type: "unit"`. Числа у `tk` пишутся с тем же пробелом и
 запятой, что у `ru`, поэтому цифры можно взять у `NumberFormat("ru")`. А `PluralRules` знает `tk`: категорий две, и
 слово «kanal» после числа не меняется — «2 kanal». Герц среди единиц `NumberFormat` нет
 (IsSanctionedSingleUnitIdentifier, [6.6.2](https://tc39.es/ecma402/2026/#sec-issanctionedsingleunitidentifier)) —
@@ -426,7 +427,7 @@ function bits(lang, n) {
 function duration(lang, seconds) {
   const parts = { minutes: Math.floor(seconds / 60), seconds: Math.round(seconds % 60) };
   if (lang !== "tk") return intl(Intl.DurationFormat, lang, { style: "long" }).format(parts);
-  return [parts.minutes && `${parts.minutes} minut`, parts.seconds && `${parts.seconds} sekunt`].filter(Boolean).join(" ") || "0 sekunt";
+  return [parts.minutes && `${parts.minutes} minut`, parts.seconds && `${parts.seconds} sekunt`].filter(Boolean).join(", ") || "0 sekunt";
 }
 export function describe(info, lang) {
   const w = WORDS[lang];
@@ -438,7 +439,8 @@ export function describe(info, lang) {
 }
 ```
 
-Слово «канал» выбирает `PluralRules`: у `ru` категорий три, у `en` и `tk` — две. Размер — в килобайтах и
+Слово «канал» выбирает `PluralRules`: у `ru` категорий четыре (other — для дробных: «1,5 канала»), у `en` и `tk` —
+две. Размер — в килобайтах и
 мегабайтах по тысяче байт, как у единиц `NumberFormat`. Проверка шага:
 
 ```js
@@ -454,7 +456,7 @@ for (const lang of ["ru", "en", "tk"]) console.log(describe(bmp, lang), "|", des
 <ResultBox>
 картинка: 640 × 480, 24 бита и 921,7 кБ | звук: 8&nbsp;000 Гц, 1 канал, 8 бит и 1 минута 15 секунд\
 picture: 640 × 480, 24 bits, and 921.7 kB | sound: 8,000 Hz, 1 channel, 8 bits, and 1 minute, 15 seconds\
-surat: 640 × 480, 24 bit we 921,7 kB | ses: 8&nbsp;000 Hz, 1 kanal, 8 bit we 1 minut 15 sekunt
+surat: 640 × 480, 24 bit we 921,7 kB | ses: 8&nbsp;000 Hz, 1 kanal, 8 bit we 1 minut, 15 sekunt
 </ResultBox>
 
 Язык, который Chrome знает, добавляется одной строкой в `WORDS`. Туркменскому понадобились ещё свои ветки в
@@ -548,7 +550,7 @@ deck.page.dispose();
 
 ## 13. Разбор: картинка шириной минус два миллиарда {#bug-endian}
 
-Курсор писали по памяти, и в `u32` и `i32` забыли второй аргумент — `dv.getInt32(at)`.
+Курсор писали по памяти, и в `u16`, `u32` и `i32` забыли второй аргумент — `dv.getInt32(at)`.
 
 **Шаг 1. Что не так?** Страница пустая, в консоли — «Uncaught FormatError: kitap.bmp: глубина цвета 6144 бит».
 Такой глубины не бывает, значит, курсор читает не те числа.
@@ -576,7 +578,7 @@ console.log([undefined, 0, "", "false", 1, {}].map((x) => dv.getInt32(18, x)).jo
 
 ## 14. Разбор: ещё три ошибки {#bugs}
 
-### Обрыв не замечен: ширина 0
+### Обрыв не замечен: глубина цвета 0
 
 В курсоре написали `new DataView(bytes.buffer)` — без `byteOffset` и `byteLength`:
 
@@ -595,7 +597,8 @@ console.log(written, wrong.byteLength, right.byteLength, "|", run(() => wrong.ge
 
 Без длины вид тянется до конца буфера (конструктор `DataView`,
 [25.3.2.1](https://tc39.es/ecma262/2026/#sec-dataview-buffer-byteoffset-bytelength), шаг 8.a.i): 256 байт, а не 9.
-Чтение за концом файла попадает в нули пула, и обрыв выглядит картинкой 0 × 0. На дне 21 та же ошибка давала чужие
+Чтение за концом файла попадает в нули пула, и обрыв выглядит не обрывом, а «глубиной цвета 0 бит». На дне 21 та
+же ошибка давала чужие
 байты, здесь — нули. Лечит первая строка `reader`.
 
 ### Высота 4294967056
@@ -639,14 +642,14 @@ BM 0,0 "\\u0000\\u0000"
 | Симптом | Причина | Где смотреть |
 | --- | --- | --- |
 | ширина −2147352576, «глубина цвета 6144 бит» | нет `true` у `getInt32` и соседей | курсор |
-| обрыв файла даёт картинку 0 × 0 | `DataView` без `byteOffset` и `byteLength` | первая строка `reader` |
+| обрыв BMP даёт «глубина цвета 0 бит» | `DataView` без `byteOffset` и `byteLength` | первая строка `reader` |
 | высота 4294967056 | высота прочитана без знака | `parseBmp` |
 | подпись — нули, у следующего файла — чужие байты | из блока `using` унесли подмассив | что возвращает `parse` |
 
 ## 15. Программа целиком {#whole}
 
-`index.html` — раздел 11, `binary.js` — раздел 9, `format.js` — раздел 10, `main.js` — раздел 12. Сценарий, в
-котором каждая ветка программы сработала хотя бы раз:
+`index.html` — раздел 11, `binary.js` — раздел 9, `format.js` — раздел 10, `main.js` — раздел 12. Сценарий, который
+проходит возможности 1–7 раздела 2 (восьмая — в крайних случаях):
 
 <table className="scenario">
 <thead>
@@ -655,7 +658,7 @@ BM 0,0 "\\u0000\\u0000"
 <tbody>
 <tr><td>открыли страницу</td><td>kitap.bmp — картинка: 640 × 480, 24 бита и 921,7 кБ</td></tr>
 <tr><td>язык «en»</td><td>suw.wav — sound: 44,100 Hz, 2 channels, 16 bits, and 2 seconds</td></tr>
-<tr><td>язык «tk»</td><td>mugallym.wav — ses: 8 000 Hz, 1 kanal, 8 bit we 1 minut 15 sekunt</td></tr>
+<tr><td>язык «tk»</td><td>mugallym.wav — ses: 8 000 Hz, 1 kanal, 8 bit we 1 minut, 15 sekunt</td></tr>
 <tr><td>в поле «Qk02EA4AAAAA», «Разобрать»</td><td>свой файл: файл обрывается внутри заголовка (RangeError)</td></tr>
 <tr><td>в поле base64 картинки PNG дня 21</td><td>свой файл: подпись 89504e47 — ни BMP, ни WAV</td></tr>
 <tr><td>в поле «UklGR!!»</td><td>свой файл: строка не base64 (SyntaxError)</td></tr>

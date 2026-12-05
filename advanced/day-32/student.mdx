@@ -1,0 +1,100 @@
+---
+title: День 32 — конспект
+css: |
+  h1 { border-bottom-color: #eab308; }
+  h2 { color: #a16207; background: #fefce8; border-left-color: #eab308; }
+---
+
+# День 32. Мини-проект: разбор двоичного файла на DataView
+
+<Subtitle>Выжимка лекции: части программы, что читает курсор, как буфер возвращается в пул и как проверить, что проект готов.</Subtitle>
+
+## Части программы
+
+```js
+// binary.js   FormatError(file, message, options) — своя ошибка, чужая лежит в cause
+//             createPool(size, count) → { free, lease() }; Symbol.dispose аренды — fill(0) и назад в пул
+//             reader(bytes) — курсор над DataView(buffer, byteOffset, byteLength): text, hex, u16, u32, i32, little-endian
+//             parseBmp — ширина и высота i32, topDown, шесть глубин цвета; parseWav — обход кусков RIFF до fmt и data
+//             parse(file, base64, pool) — using lease, setFromBase64, курсор; наружу — числа, не байты
+// format.js   describe(info, lang) — паспорт на ru, en, tk; один объект Intl на язык и настройки
+//             у tk свои list, size, bits и duration по CLDR; PluralRules — у всех трёх
+// index.html  #lang, #files, #own, #check, #result
+// main.js     DECK — шесть строк base64; infos разобраны один раз; render и check
+//             слушатели — в DisposableStack page; globalThis.deck = { infos, pool, page } — окно для консоли
+```
+
+<KeyPoint>
+Байты живут только внутри блока `using`: `parse` берёт буфер из пула, курсор читает из него числа, а на выходе из блока
+буфер обнуляется и возвращается сам — и после `return`, и после `throw`. Наружу выходят числа и строки, а не подмассивы.
+</KeyPoint>
+
+## Что читает курсор
+
+| Что прочитали | Что вышло | Почему |
+| --- | --- | --- |
+| `getUint16(22, true)` у kitap.wav | 20294 | байт 22 — внутри куска «LIST», это буквы «FO» |
+| `getInt32(18)` у kitap.bmp | −2147352576 | без второго аргумента ToBoolean даёт `false` — big-endian ([25.3.1.5](https://tc39.es/ecma262/2026/#sec-getviewvalue), шаг 4) |
+| `getInt32(18, "false")` у kitap.bmp | 640 | непустая строка — `true`, little-endian |
+| `getUint32(22, true)` у suw.bmp | 4294967056 | высота −240, прочитанная без знака |
+| `getInt32(18, true)` у вида из 9 байт | RangeError | индекс плюс 4 больше длины вида (шаг 11) |
+| то же у `new DataView(bytes.buffer)` из пула | 0 | вид без длины тянется до конца буфера ([25.3.2.1](https://tc39.es/ecma262/2026/#sec-dataview-buffer-byteoffset-bytelength), шаг 8.a.i) |
+| `setFromBase64("Qk02EA4AAAAA")` в 16 байт | read 12, written 9 | пишет не больше длины массива ([23.3.2.1](https://tc39.es/ecma262/2026/#sec-uint8array.prototype.setfrombase64), шаг 14) |
+
+<Remember>
+Чужую ошибку — в свою: `new FormatError(file, text, { cause: e })`. Свойство `cause` появляется, если оно есть в
+настройках, даже со значением `undefined` ([20.5.8.1](https://tc39.es/ecma262/2026/#sec-installerrorcause), шаг 1), и не
+перечисляется: `Object.keys` его не видит. MDN называет это так: «It is used when catching and re-throwing an error with a
+more-specific or useful error message in order to still have access to the original error».
+</Remember>
+
+<Remember>
+`tk` в Chrome знают только `PluralRules` и `Segmenter`, остальные классы молча берут язык браузера
+([9.2.7](https://tc39.es/ecma402/2026/#sec-resolvelocale), шаг 4). Туркменский паспорт — свои шаблоны по CLDR:
+«a, b we c», «2,4 MB», «1 minut, 15 sekunt». Герца среди единиц `NumberFormat` нет — «Гц» и «Hz» тоже свои.
+</Remember>
+
+<NoteBox>
+Консоль: модуль оттуда не виден, только `deck`. `deck.pool.free` — сколько буферов свободно; после всех разборов, и
+удачных, и с ошибкой, их снова 2. `deck.infos` — числа шести файлов. `deck.page.dispose()` снимает слушателей: список
+языков и «Разобрать» больше ничего не меняют.
+</NoteBox>
+
+## Ошибки по симптомам
+
+| Симптом | Причина |
+| --- | --- |
+| «каналы» 20294, «частота» 1413894985 | каналы взяты с байта 22, а перед «fmt » стоит кусок «LIST» |
+| ширина −2147352576, «глубина цвета 6144 бит» | нет `true` у чтений курсора |
+| обрыв BMP даёт «глубина цвета 0 бит» | `DataView` без `byteOffset` и `byteLength` |
+| высота 4294967056 | высота прочитана `u32`, а не `i32` |
+| подпись — нули, у следующего файла — чужие байты | из блока `using` унесли подмассив |
+
+## Чек-лист готовности
+
+| Что проверить | Как |
+| --- | --- |
+| первый показ | шесть паспортов; первый — «kitap.bmp — картинка: 640 × 480, 24 бита и 921,7 кБ» |
+| язык | «en» и «tk» перепечатывают паспорта, файлы заново не разбираются |
+| свой файл | «Qk02EA4AAAAA» — «файл обрывается внутри заголовка (RangeError)», PNG — «подпись 89504e47 — ни BMP, ни WAV», «UklGR!!» — «строка не base64 (SyntaxError)» |
+| пул | `deck.pool.free` — 2 после всех разборов |
+| слушатели | после `deck.page.dispose()` список языков и «Разобрать» молчат |
+| консоль | при работе со страницей — ни одной ошибки |
+
+<Homework>
+1. Доведите проект до конца и пройдите чек-лист строка за строкой.
+2. Соберите в консоли из suw.wav файл с куском «JUNK» из трёх байтов перед «fmt » (`Uint8Array`, `set`, `toBase64`) и
+   разберите его кнопкой «Разобрать». На сколько байтов сдвинулся «fmt » и изменился ли паспорт?
+3. Что покажет «Разобрать» для WAV с форматом 3 (числа с плавающей точкой) и для BMP с глубиной цвета 12 бит? Какая
+   строка `binary.js` бросает каждую ошибку?
+4. Сделайте одну доработку из заданий, которую не успели на уроке.
+</Homework>
+
+<Sources>
+По материалам [MDN Web Docs](https://developer.mozilla.org/en-US/docs/Web/JavaScript/Reference/Global_Objects/Error/cause)
+(Error: cause, авторы — Mozilla Contributors), лицензия [CC BY-SA 2.5](https://creativecommons.org/licenses/by-sa/2.5/);
+главный источник дня — спецификации [ECMA-262 2026](https://tc39.es/ecma262/2026/) и
+[ECMA-402 2026](https://tc39.es/ecma402/2026/).
+Эта страница — [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/),
+условия целиком в [LICENSE](../../LICENSE).
+</Sources>

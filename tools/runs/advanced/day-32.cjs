@@ -23,6 +23,10 @@
 // Checked against them: every step and section number the lecture names, the anchors and the numbers of the links, the
 // texts the lecture retells; the days it points to say what it says; the headings, the reference table, the self-check
 // and the footer. Tables and schemes: U+00A0 of the output counts as a space; result-boxes are compared exactly.
+// The notes (student.html): the map of the program is comments only and names what the files have; the table «Что читает
+// курсор» is what Chrome reads, row by row, with its steps; the two «запомни» (cause and the quote of MDN; tk) and the
+// console rest on the checks of the lecture; the symptoms are those of section 4 and of the symptom table; the checklist
+// is what the project showed; homework 2 (a chunk «JUNK» of three bytes before «fmt ») and 3 run here; links and footer.
 //   node tools/runs/advanced/day-32.cjs            every block: output; checks below
 //   node tools/runs/advanced/day-32.cjs --quiet    only the checks
 // Playwright comes from NODE_PATH, see the header of tools/check-day.sh.
@@ -212,8 +216,18 @@ console.log(JSON.stringify({ passports, version: process.version, icu: process.v
       tryIt: document.querySelector('.try-it')?.innerText.replace(/\s+/g, ' ') ?? '',
       text: document.querySelector('.container').innerText,
     })));
+    await src.goto(builtSite.urlOfFile(path.join(DAY, 'student.html')));
+    L.notes = await src.evaluate(() => ({
+      blocks: [...document.querySelectorAll('pre.code')].map((pre) => pre.textContent),
+      tables: [...document.querySelectorAll('table')].map((t) => [...t.querySelectorAll('tr')].map((tr) => [...tr.cells].map((c) => c.innerText.trim()))),
+      h1: document.querySelector('h1')?.textContent ?? '',
+      h2: [...document.querySelectorAll('h2')].map((h) => ({ text: h.textContent, html: h.innerHTML })),
+      text: document.querySelector('.container').innerText,
+    }));
     await ctx.close();
   }
+  // what the project showed, for the notes: the first passport, the scenario, the parses, the pool, the rejections
+  const facts = { scenario: [] };
   let section = 0;
   for (const it of L.items) { if (it.kind === 'h2') section = it.section; else it.section = section; }
   const code = L.items.filter((x) => x.kind === 'code');
@@ -343,6 +357,7 @@ for (const [file, base64] of Object.entries(${JSON.stringify(cases)})) {
   try { const i = parse(file, base64, pool); console.log(file, i.kind, i.bits); } catch (e) { console.log(e.name + ": " + e.message); }
 }`;
     const out = await runFolder(b, { 'index.html': MODULE, 'binary.js': APP['binary.js'], 'main.js': main }, { lines: 4 });
+    facts.rejects = out;
     check(same(out, ['FormatError: a.bmp: глубина цвета 12 бит', 'b.bmp bmp 32', 'FormatError: float.wav: формат 3 — не PCM', 'FormatError: early.wav: кусок data раньше fmt'])
       && says('Слабое место — разбор знает только PCM и шесть глубин цвета; всё остальное — своя ошибка, а не тихая чепуха.'),
     `limits, lecture 16: binary.js rejects a depth of 12 bits, a float WAV and data before fmt with its own error ${JSON.stringify(out)}`);
@@ -423,6 +438,7 @@ for (const [file, base64] of Object.entries(${JSON.stringify(cases)})) {
     await lang(pg.p, 'en');
     const after = await lis(pg.p);
     const res = await own(pg.p, DECK['suw.bmp']);
+    facts.disposed = same(after, FIRST) && res === '';
     check(blk[2] === 'deck.page.dispose();' && same(after, FIRST) && res === '' && blk[3] === '// список «ru / en / tk» больше ничего не меняет, «Разобрать» молчит', `section 12: after deck.page.dispose() the list changes nothing and «Разобрать» is silent ${JSON.stringify([after[0], res])}`);
     await pg.close();
   }
@@ -434,6 +450,7 @@ for (const [file, base64] of Object.entries(${JSON.stringify(cases)})) {
     await lang(pg.p, 'en'); await lang(pg.p, 'tk');
     const n1 = await pg.p.evaluate(() => globalThis.parses);
     const changed = (await lis(pg.p))[0];
+    facts.parses = [n0, n1];
     check(n0 === 6 && n1 === 6 && changed === 'kitap.bmp — surat: 640 × 480, 24 bit we 921,7 kB' && says('Файлы разобраны один раз при загрузке: смена языка только перепечатывает числа.'),
       `section 12: six parses at loading, none when the language changes — the numbers are printed again (${n0}, ${n1})`);
     await pg.p.evaluate(() => { const s = document.querySelector('#lang'); s.add(new Option('xx')); s.value = 'xx'; });
@@ -463,8 +480,10 @@ for (const [file, base64] of Object.entries(${JSON.stringify(cases)})) {
     check(scenario.length === steps.length, `scenario: ${scenario.length} rows, ${steps.length} steps`);
     for (const [i, [did, want]] of scenario.entries()) {
       const got = await steps[i]();
+      facts.scenario.push(got);
       check(sp(got ?? '') === sp(want), `scenario ${i + 1} «${did}»: ${got}`);
     }
+    facts.quiet = pg.out.length === 0;
     check(pg.out.length === 0 && scenario[3]?.[0] === 'в поле «Qk02EA4AAAAA», «Разобрать»' && scenario[4]?.[0] === 'в поле base64 картинки PNG дня 21' && DECK['kitap.bmp'].startsWith('Qk02EA4AAAAA'),
       `scenario: no console output ${JSON.stringify(pg.out)}; «Qk02EA4AAAAA» is the start of kitap.bmp`);
     await pg.close();
@@ -487,6 +506,7 @@ for (const [file, base64] of Object.entries(${JSON.stringify(cases)})) {
     const pg = await openApp(APP);
     for (const s of ['Qk02EA4AAAAA', PNG, 'UklGR!!']) await own(pg.p, s);
     const got = await runEdges(pg);
+    facts.free = got[2];
     check(edges.length === 3, `edge cases: ${edges.length} rows`);
     check(edges[0]?.[0] === 'строка с пробелами и переводами строк' && edges[0]?.[1] === 'разобрана' && got[0] === 'картинка: 640 × 480, 24 бита и 921,7 кБ' && edges[0]?.[2] === 'FromBase64 пропускает пробелы, read их считает',
       `edge «${edges[0]?.[0]}»: ${got[0]}`);
@@ -636,6 +656,28 @@ parse("suw.wav", ${JSON.stringify(DECK['suw.wav'])}, pool);
       && same(boxOf[5]?.[0]?.lines, ['12 9 66,77,54,16,14,0,0,0,0 0', '0,0,0,0,0,0,0,0,0 1', 'сбой разбора 1']) && same(boxOf[14]?.[2]?.lines, ['BM 0,0 "\\u0000\\u0000"'])
       && hasAll(ariaLabel(svg('scheme-idea.svg')), ['взятый из пула через using', 'курсор на DataView читает числа little-endian', 'describe печатает его на ru, en или tk', 'буфер обнуляется и возвращается в пул']),
     'scheme 2: base64 → lease → cursor → numbers → describe; the words are those of binary.js and format.js, the return of the buffer — the boxes of sections 5 and 14');
+  }
+  // the notes, in Chrome: the table «Что читает курсор» row by row; homework 2 — a chunk «JUNK» of three bytes before «fmt »
+  {
+    const X_CURSOR = `const kb = Uint8Array.fromBase64(${JSON.stringify(DECK['kitap.bmp'])}), kw = Uint8Array.fromBase64(${JSON.stringify(DECK['kitap.wav'])}), sb = Uint8Array.fromBase64(${JSON.stringify(DECK['suw.bmp'])});
+const v = (b) => new DataView(b.buffer, b.byteOffset, b.byteLength);
+const run = (f) => { try { return String(f()); } catch (e) { return e.name; } };
+const lease = new Uint8Array(256);
+const bytes = lease.subarray(0, lease.setFromBase64("Qk02EA4AAAAA").written);
+const r = new Uint8Array(16).setFromBase64("Qk02EA4AAAAA");
+console.log([v(kw).getUint16(22, true), v(kb).getInt32(18), v(kb).getInt32(18, "false"), v(sb).getUint32(22, true), run(() => v(bytes).getInt32(18, true)), run(() => new DataView(bytes.buffer).getInt32(18, true)), "read " + r.read + ", written " + r.written].join(" | "));`;
+    const [x = ''] = await exp(X_CURSOR);
+    facts.cursor = x.split(' | ');
+    const JUNK = `import { parse, createPool } from "./binary.js";
+import { describe } from "./format.js";
+const pool = createPool(256, 1);
+const suw = Uint8Array.fromBase64(${JSON.stringify(DECK['suw.wav'])});
+const junk = new Uint8Array([..."JUNK"].map((c) => c.charCodeAt(0)).concat([3, 0, 0, 0, 97, 98, 99, 0]));
+const out = new Uint8Array(suw.length + junk.length);
+out.set(suw.subarray(0, 12)); out.set(junk, 12); out.set(suw.subarray(12), 12 + junk.length);
+const at = (b) => String.fromCharCode(...b).indexOf("fmt ");
+console.log(at(out) - at(suw), describe(parse("junk.wav", out.toBase64(), pool), "ru") === describe(parse("suw.wav", suw.toBase64(), pool), "ru"), describe(parse("junk.wav", out.toBase64(), pool), "ru"));`;
+    facts.junk = (await runFolder(b, { 'index.html': MODULE, 'binary.js': APP['binary.js'], 'format.js': APP['format.js'], 'main.js': JUNK }, { lines: 1 }))[0] ?? '';
   }
   await b.close();
 
@@ -826,6 +868,82 @@ parse("suw.wav", ${JSON.stringify(DECK['suw.wav'])}, pool);
     const mdnLinks = (lectureHtml.match(/developer\.mozilla\.org/g) || []).length;
     check(['<a href="https://developer.mozilla.org/en-US/docs/Web/JavaScript/Reference/Global_Objects/DataView">MDN Web Docs</a>', 'Mozilla Contributors', '<a href="https://tc39.es/ecma262/2026/">ECMA-262 2026</a>', '<a href="https://tc39.es/ecma262/">черновик ECMA-262</a>', '<a href="https://tc39.es/ecma402/2026/">ECMA-402 2026</a>'].every((s) => footer.includes(s)) && mdnLinks === 1,
       `links: the footer names MDN, ECMA-262 2026, the draft (using and DisposableStack) and ECMA-402 2026; MDN is linked once (${mdnLinks})`);
+  }
+
+  // the notes (student.html): the map of the program, the table of the cursor, the two «запомни», the console, the
+  // symptoms, the checklist, the homework, the links
+  {
+    const T = L.notes;
+    const says2 = (...parts) => parts.every((p) => T.text.includes(p));
+    const notesHtml = builtSite.htmlOfFile(path.join(DAY, 'student.html'));
+    const tableN = (head) => (T.tables.find((t) => t[0]?.[0] === head) ?? [[]]).slice(1);
+    check(T.h1 === 'День 32. Мини-проект: разбор двоичного файла на DataView' && same(T.h2.map((h) => h.text), ['Части программы', 'Что читает курсор', 'Ошибки по симптомам', 'Чек-лист готовности']) && !T.h2.some((h) => /<(strong|em)>/.test(h.html))
+      && says2('Выжимка лекции: части программы, что читает курсор, как буфер возвращается в пул и как проверить, что проект готов.'),
+    `notes: the heading of the day, four sections, the subtitle ${JSON.stringify(T.h2.map((h) => h.text))}`);
+    // the map: comments only, and every name it gives is in the files of the project
+    const map = T.blocks[0] ?? '';
+    const names = [['FormatError(file, message, options)', 'binary.js', 'export class FormatError extends Error {\n  constructor(file, message, options) {'], ['createPool(size, count)', 'binary.js', 'export function createPool(size, count)'],
+      ['{ free, lease() }', 'binary.js', 'get free() { return free.length; },\n    lease() {'], ['Symbol.dispose аренды — fill(0) и назад в пул', 'binary.js', 'bytes.fill(0);   // чужие байты не должны дожить до следующего файла\n          free.push(bytes);'],
+      ['reader(bytes) — курсор над DataView(buffer, byteOffset, byteLength): text, hex, u16, u32, i32, little-endian', 'binary.js', 'new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength)'],
+      ['parseBmp — ширина и высота i32', 'binary.js', 'const width = r.i32(), height = r.i32();'], ['topDown', 'binary.js', 'topDown: height < 0'], ['шесть глубин цвета', 'binary.js', '[1, 4, 8, 16, 24, 32].includes(bits)'],
+      ['parseWav — обход кусков RIFF до fmt и data', 'binary.js', 'r.seek(next);   // чужой кусок — мимо'], ['parse(file, base64, pool) — using lease, setFromBase64, курсор; наружу — числа, не байты', 'binary.js', 'using lease = pool.lease();'],
+      ['describe(info, lang)', 'format.js', 'export function describe(info, lang)'], ['один объект Intl на язык и настройки', 'format.js', 'const cache = new Map();   // один объект Intl на язык и настройки (день 30)'],
+      ['у tk свои list, size, bits и duration по CLDR; PluralRules — у всех трёх', 'format.js', 'w.channel[intl(Intl.PluralRules, lang).select(info.channels)]'], ['#lang, #files, #own, #check, #result', 'index.html', 'id="result"'],
+      ['DECK — шесть строк base64; infos разобраны один раз; render и check', 'main.js', 'const infos = Object.entries(DECK).map('], ['слушатели — в DisposableStack page', 'main.js', 'const page = new DisposableStack();'],
+      ['globalThis.deck = { infos, pool, page } — окно для консоли', 'main.js', 'globalThis.deck = { infos, pool, page };']];
+    const lost = names.filter(([w, f, c]) => !map.includes(w) || !APP[f].includes(c)).map(([w]) => w.slice(0, 30));
+    const ids = ['lang', 'files', 'own', 'check', 'result'].every((id) => APP['index.html'].includes(`id="${id}"`));
+    check(T.blocks.length === 1 && map.split(LF).filter(Boolean).every((l) => l.startsWith('//')) && lost.length === 0 && ids && Object.keys(DECK).length === 6 && [1, 4, 8, 16, 24, 32].length === 6,
+      `notes: one block — the map of the program in comments; what it names is in binary.js, format.js, index.html and main.js: missing ${lost.join(' | ') || 'none'}`);
+    check(says2('Байты живут только внутри блока using: parse берёт буфер из пула, курсор читает из него числа, а на выходе из блока буфер обнуляется и возвращается сам — и после return, и после throw.')
+      && same(boxOf[5]?.[0]?.lines, ['12 9 66,77,54,16,14,0,0,0,0 0', '0,0,0,0,0,0,0,0,0 1', 'сбой разбора 1']) && outputs.includes('свободно буферов: 2'), 'notes, key point: the buffer comes back after return and after throw — the boxes of sections 5 and 9');
+    // the table of the cursor = Chrome
+    const cur = tableN('Что прочитали');
+    check(cur.length === 7 && same(cur.map((r) => r[1].replace('−', '-')), facts.cursor) && same(cur.map((r) => r[0]), ['getUint16(22, true) у kitap.wav', 'getInt32(18) у kitap.bmp', 'getInt32(18, "false") у kitap.bmp', 'getUint32(22, true) у suw.bmp', 'getInt32(18, true) у вида из 9 байт', 'то же у new DataView(bytes.buffer) из пула', 'setFromBase64("Qk02EA4AAAAA") в 16 байт']),
+      `notes: the table «Что читает курсор» — every row is what Chrome reads ${JSON.stringify(facts.cursor)}`);
+    check(same(cur.map((r) => r[2]), ['байт 22 — внутри куска «LIST», это буквы «FO»', 'без второго аргумента ToBoolean даёт false — big-endian (25.3.1.5, шаг 4)', 'непустая строка — true, little-endian', 'высота −240, прочитанная без знака', 'индекс плюс 4 больше длины вида (шаг 11)',
+      'вид без длины тянется до конца буфера (25.3.2.1, шаг 8.a.i)', 'пишет не больше длины массива (23.3.2.1, шаг 14)']) && stepPaths(clause(spec, 'sec-getviewvalue'), 'Set isLittleEndian to ToBoolean (isLittleEndian)').join() === '4'
+      && stepPaths(clause(spec, 'sec-getviewvalue'), 'If getIndex + elementSize > viewSize, throw a RangeError exception').join() === '11' && stepPaths(clause(spec, 'sec-dataview-buffer-byteoffset-bytelength'), 'Let viewByteLength be bufferByteLength - offset').join() === '8.a.i'
+      && stepPaths(clause(spec, 'sec-uint8array.prototype.setfrombase64'), 'Let result be FromBase64 (string, alphabet, lastChunkHandling, byteLength)').join() === '14',
+    'notes: the third column of the table — the letters «FO», the steps 25.3.1.5 4 and 11, 25.3.2.1 8.a.i, 23.3.2.1 14');
+    // the two «запомни»: cause (20.5.8.1 step 1, the quote of MDN); tk
+    const cause = fs.readFileSync(path.join(MDN_DIR, 'reference/global_objects/error/cause/index.md'), 'utf8').replace(/\s+/g, ' ');
+    const quote = 'It is used when catching and re-throwing an error with a more-specific or useful error message in order to still have access to the original error';
+    check(says2(`MDN называет это так: «${quote}».`, 'Свойство cause появляется, если оно есть в настройках, даже со значением undefined (20.5.8.1, шаг 1), и не перечисляется: Object.keys его не видит.') && cause.includes(quote)
+      && stepPaths(clause(spec, 'sec-installerrorcause'), 'HasProperty (options, "cause") is true').join() === '1' && outputs.includes('true true name,file false') && outputs.includes('false true'),
+    'notes, remember 1: cause — present if the options have it, even undefined (20.5.8.1 step 1), not enumerable (the box of section 6); the quote of MDN Error: cause stands on its page');
+    check(says2('tk в Chrome знают только PluralRules и Segmenter, остальные классы молча берут язык браузера (9.2.7, шаг 4).', 'Туркменский паспорт — свои шаблоны по CLDR: «a, b we c», «2,4 MB», «1 minut, 15 sekunt». Герца среди единиц NumberFormat нет — «Гц» и «Hz» тоже свои.')
+      && tkChrome[0] === 'PluralRules,Segmenter 0 ru-RU' && N.list === 'a, b we c' && N.mb === '2,4 MB' && N.unitLong === '1 minut, 15 sekunt' && N.hz === 'RangeError' && stepPaths(clause(intl, 'sec-resolvelocale'), 'If r is undefined, set r to the Record').join() === '4',
+    'notes, remember 2: tk in Chrome, ResolveLocale step 4, the samples of CLDR (Node), no hertz');
+    check(says2('Консоль: модуль оттуда не виден, только deck.', 'после всех разборов, и удачных, и с ошибкой, их снова 2.', 'deck.page.dispose() снимает слушателей: список языков и «Разобрать» больше ничего не меняют.') && facts.free === '2' && facts.disposed === true,
+      `notes, the console: deck.pool.free is 2 after the bad strings too, dispose silences the page (${facts.free}, ${facts.disposed})`);
+    // the symptoms: those of the lecture and of section 4
+    const sym = tableN('Симптом');
+    check(sym.length === 5 && sym[0][0] === '«каналы» 20294, «частота» 1413894985' && boxOf[4]?.[0]?.lines[0] === '70 LIST 20294 1413894985' && same(sym.slice(1).map((r) => r[0]), ['ширина −2147352576, «глубина цвета 6144 бит»', ...symptoms.slice(1).map((r) => r[0])])
+      && same(sym.map((r) => r[1]), ['каналы взяты с байта 22, а перед «fmt » стоит кусок «LIST»', 'нет true у чтений курсора', 'DataView без byteOffset и byteLength', 'высота прочитана u32, а не i32', 'из блока using унесли подмассив']) && symptoms[0]?.[0] === 'ширина −2147352576, «глубина цвета 6144 бит»',
+    `notes: the symptoms — section 4 and the four of the symptom table, each checked on its patched copy ${JSON.stringify(sym.map((r) => r[0]))}`);
+    // the checklist: what the project showed
+    const list = tableN('Что проверить');
+    const s = facts.scenario.map((x) => sp(x ?? ''));
+    check(list.length === 6 && list[0][1] === `шесть паспортов; первый — «${sp(FIRST[0])}»` && FIRST.length === 6 && list[1][1] === '«en» и «tk» перепечатывают паспорта, файлы заново не разбираются' && same(facts.parses, [6, 6])
+      && list[2][1] === `«Qk02EA4AAAAA» — «${s[3]?.replace('свой файл: ', '')}», PNG — «${s[4]?.replace('свой файл: ', '')}», «UklGR!!» — «${s[5]?.replace('свой файл: ', '')}»` && list[3][1] === `deck.pool.free — ${facts.free} после всех разборов`
+      && list[4][1] === 'после deck.page.dispose() список языков и «Разобрать» молчат' && facts.disposed && list[5][1] === 'при работе со страницей — ни одной ошибки' && facts.quiet,
+    `notes: the checklist — every row is what the project showed (the first passport, six parses, the three bad strings, the pool, dispose, a quiet console) ${JSON.stringify(list.map((r) => r[0]))}`);
+    // the homework
+    check(facts.junk === `12 true звук: 44${NBSP}100 Гц, 2 канала, 16 бит и 2 секунды` && says2('Соберите в консоли из suw.wav файл с куском «JUNK» из трёх байтов перед «fmt » (Uint8Array, set, toBase64) и разберите его кнопкой «Разобрать». На сколько байтов сдвинулся «fmt » и изменился ли паспорт?'),
+      `notes, homework 2: «JUNK» of three bytes moves «fmt » by 12 (8 + 3 + the padding byte), the passport stays ${JSON.stringify(facts.junk)}`);
+    check(same(facts.rejects?.filter((x) => x.startsWith('FormatError')).slice(0, 2), ['FormatError: a.bmp: глубина цвета 12 бит', 'FormatError: float.wav: формат 3 — не PCM']) && APP['binary.js'].includes('if (fmt.format !== 1) throw new FormatError(file, `формат ${fmt.format} — не PCM`);')
+      && APP['binary.js'].includes('throw new FormatError(file, `глубина цвета ${bits} бит`);') && says2('Что покажет «Разобрать» для WAV с форматом 3 (числа с плавающей точкой) и для BMP с глубиной цвета 12 бит?'),
+    'notes, homework 3: «формат 3 — не PCM» and «глубина цвета 12 бит», each thrown by its line of binary.js');
+    // links and the footer
+    const base = { 'https://tc39.es/ecma262/2026/#': spec, 'https://tc39.es/ecma402/2026/#': intl };
+    const nl = [...notesHtml.matchAll(/<a href="(https:\/\/tc39\.es\/ecma(?:262|402)\/2026\/#)([^"]+)">(.*?)<\/a>/g)].map((m) => ({ base: m[1], id: decodeURIComponent(m[2]), text: textOf(m[3]).trim() }));
+    const bad2 = nl.filter((x) => !base[x.base].includes(`id="${x.id}"`) || num(base[x.base], x.id) !== x.text).map((x) => `${x.text} ${x.id}`);
+    const footer = notesHtml.slice(notesHtml.indexOf('<div class="sources">'));
+    const titles = (fs.readFileSync(path.join(MDN_DIR, 'reference/global_objects/error/cause/index.md'), 'utf8').match(/^title: (.+)$/m) || [])[1]?.replace(/^"|"$/g, '');
+    check(nl.length === 5 && bad2.length === 0 && !notesHtml.includes('tc39.es/ecma262/#') && (notesHtml.match(/developer\.mozilla\.org/g) || []).length === 1 && titles === 'Error: cause'
+      && ['<a href="https://developer.mozilla.org/en-US/docs/Web/JavaScript/Reference/Global_Objects/Error/cause">MDN Web Docs</a>', '(Error: cause, авторы — Mozilla Contributors)', '<a href="https://tc39.es/ecma262/2026/">ECMA-262 2026</a>', '<a href="https://tc39.es/ecma402/2026/">ECMA-402 2026</a>'].every((x) => footer.includes(x)),
+    `notes: ${nl.length} links to ECMA-262 2026 and ECMA-402 2026, each anchor exists and its number is its section; the footer — MDN Error: cause, the two specifications: wrong ${bad2.join(', ') || 'none'}`);
   }
 
   console.log(`\nchecks: ${checked}, ${bad ? `PROBLEMS ${bad}` : 'all match'}`);

@@ -1,0 +1,759 @@
+---
+title: "День 32 — Мини-проект: разбор двоичного файла на DataView"
+day: День 32 • урок 1
+heading: "Мини-проект: разбор двоичного файла на DataView"
+lead: Курс 3, Advanced. Проектный день после модулей A5–A8. 45 минут.
+css: |
+  h1 { border-bottom-color: #eab308; }
+  h2 { color: #a16207; background: #fefce8; border-left-color: #eab308; }
+  h3 { color: #854d0e; }
+  .step-number { background: #eab308; }
+  .toc a { color: #a16207; }
+---
+
+<Goals>
+- собрать программу, которая читает заголовки картинки BMP и звука WAV из строки base64;
+- идти по кускам RIFF, а не по готовым смещениям, и помнить про порядок байтов;
+- брать временный буфер через `using` и не держать его после разбора;
+- оборачивать чужую ошибку в свою — с `cause`;
+- печатать паспорт файла на русском, английском и туркменском, зная, что Chrome умеет с `tk`.
+</Goals>
+
+<Toc />
+
+## 1. Проект вместо новой темы {#why}
+
+Новых разделов сегодня нет. Модуль «Двоичные данные и модель памяти» научил читать байты, «Управление ресурсами и
+памятью» — освобождать их, «Intl целиком; числа и даты по спецификации» — говорить на языке пользователя, «Наследие и
+совместимость» — читать старое. Сегодня это работает вместе.
+
+Собираем **«Карточки 2.0»: файлы колоды**. К каждому слову колоды — kitap, suw, mugallym — приложены картинка BMP и
+произношение WAV. Прежде чем класть файлы в колоду, программа читает их заголовки и показывает паспорт файла.
+
+| Что понадобится | Откуда |
+| --- | --- |
+| `ArrayBuffer`, подмассив и его `byteOffset` | день 20 |
+| `DataView`, порядок байтов, BMP и WAV, `fromBase64` и `setFromBase64` | день 21 |
+| `using`, `Symbol.dispose`, `DisposableStack` | день 25 |
+| `PluralRules`, `ListFormat`, `DurationFormat`; `tk` в Chrome | дни 26, 28, 29 |
+| один объект `Intl` на язык и настройки | день 30 |
+| `extends Error`; `cause`; модули | курс 2, дни 10, 26, 30 |
+| страница: элементы, события, `<select>` | Essentials |
+
+Байты лежат в коде строками base64: файлы и сеть — курс 4. В строке — только начало файла, заголовок: остальное
+программе не нужно, как и на дне 21.
+
+## 2. Что должна уметь программа {#spec}
+
+| № | Возможность | Как проверить |
+| --- | --- | --- |
+| 1 | паспорт шести файлов колоды | при загрузке — шесть строк |
+| 2 | картинка: ширина × высота, глубина цвета, размер файла | kitap.bmp — 640 × 480, 24 бита |
+| 3 | звук: частота, каналы, глубина, длительность | suw.wav — 44 100 Гц, 2 канала |
+| 4 | язык паспорта: русский, английский, туркменский | список «ru / en / tk» |
+| 5 | свой файл — строкой base64 | поле и кнопка «Разобрать» |
+| 6 | чужая подпись — своя ошибка | PNG — «ни BMP, ни WAV» |
+| 7 | обрыв внутри заголовка — ошибка с причиной | в `cause` — RangeError |
+| 8 | ничего не держать после разбора | буфер обнулён и вернулся в пул |
+
+<Scheme src="scheme-spec.svg">Страница после загрузки: язык, шесть паспортов, поле для своего файла</Scheme>
+
+Правило, которого нет в таблице: **после `parse` в программе остаются числа, а не байты**.
+
+## 3. Главная схема {#idea}
+
+Строка base64 попадает в буфер из пула: его берут через `using`, и в конце блока он сам обнуляется и возвращается.
+`setFromBase64` пишет байты в этот буфер, курсор читает их через `DataView`, `parseBmp` или `parseWav` собирают
+объект из чисел — паспорт без байтов. `describe` печатает его на выбранном языке.
+
+<Scheme src="scheme-idea.svg">base64 → аренда буфера → курсор → числа → describe(lang); буфер возвращается сам</Scheme>
+
+Разделы 4–8 — опыты в консоли: где в этой схеме подвохи.
+
+## 4. Куски RIFF: заголовок WAV не всегда 44 байта {#chunks}
+
+День 21 читал WAV подряд: «fmt » сразу после «WAVE», каналы — с байта 22. Но WAV — это файл RIFF, цепочка
+кусков: имя (4 байта), размер (4), тело и байт выравнивания, если размер нечётный. Перед «fmt » может стоять чужой
+кусок, например «LIST» с именем программы. Так устроен kitap.wav:
+
+```js
+const bytes = Uint8Array.fromBase64("UklGRgoFAgBXQVZFTElTVBEAAABJTkZPSVNGVAUAAABMYXZmAABmbXQgEAAAAAEAAQAiVgAARKwAAAIAEABkYXRhzAQCAA==");
+const dv = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+const text = (at, n) => String.fromCharCode(...bytes.subarray(at, at + n));
+console.log(bytes.length, text(12, 4), dv.getUint16(22, true), dv.getUint32(24, true));
+for (let at = 12; at < bytes.length; ) {
+  const id = text(at, 4), size = dv.getUint32(at + 4, true);
+  console.log(at, JSON.stringify(id), size + (size % 2 ? " и байт выравнивания" : ""));
+  if (id === "data") break;
+  at += 8 + size + (size % 2);
+}
+```
+
+<ResultBox>
+70 LIST 20294 1413894985\
+12 "LIST" 17 и байт выравнивания\
+38 "fmt " 16\
+62 "data" 132300
+</ResultBox>
+
+По готовым смещениям вышли «каналы» 20294 и «частота» 1413894985 — это буквы «INFO» и «ISFT» внутри куска «LIST».
+Обход идёт от куска к куску: «LIST» — 17 байт и байт выравнивания, «fmt » — 16, «data» — размер звука. Курсор `binary.js` так и
+пойдёт: имя, размер, своё — прочитать, чужое — пропустить.
+
+## 5. Временный буфер: setFromBase64 и using {#lease}
+
+`fromBase64` каждый раз создаёт новый массив. Для шести файлов это неважно, для тысячи — мусор (день 24). Поэтому
+`binary.js` держит пул: несколько готовых `Uint8Array`, которые берут на время разбора. Взять — `lease()`, вернуть —
+`Symbol.dispose`, и `using` вернёт буфер сам, даже если разбор бросил:
+
+```js
+function createPool(size, count) {
+  const free = Array.from({ length: count }, () => new Uint8Array(size));
+  return {
+    get free() { return free.length; },
+    lease() {
+      const bytes = free.pop() ?? new Uint8Array(size);
+      return { bytes, [Symbol.dispose]() { bytes.fill(0); free.push(bytes); } };
+    },
+  };
+}
+const pool = createPool(16, 1);
+let kept;
+{
+  using lease = pool.lease();
+  const { read, written } = lease.bytes.setFromBase64("Qk02EA4AAAAA");
+  kept = lease.bytes.subarray(0, written);
+  console.log(read, written, kept.join(), pool.free);
+}
+console.log(kept.join(), pool.free);
+try {
+  using lease = pool.lease();
+  throw new Error("сбой разбора");
+} catch (e) {
+  console.log(e.message, pool.free);
+}
+```
+
+<ResultBox>
+12 9 66,77,54,16,14,0,0,0,0 0\
+0,0,0,0,0,0,0,0,0 1\
+сбой разбора 1
+</ResultBox>
+
+`setFromBase64` ([23.3.2.1](https://tc39.es/ecma262/2026/#sec-uint8array.prototype.setfrombase64)) пишет в
+готовый массив не больше его длины (шаг 14) и возвращает объект с двумя числами (шаги 21–23): `read` — сколько знаков
+прочитано, `written` — сколько байтов записано. Двенадцать знаков дали девять байтов, остальные семь байтов буфера —
+нули. `using` записывает ресурс в список блока, а на выходе из блока DisposeResources
+([7.5.4](https://tc39.es/ecma262/#sec-disposeresources), шаг 4) зовёт `Symbol.dispose` — и при обычном
+выходе, и при исключении. Отсюда главное правило проекта: подмассив `kept` после блока — нули. Байты из
+арендованного буфера нельзя уносить, только числа.
+
+## 6. Своя ошибка и её причина {#cause}
+
+Обрыв файла `DataView` замечает сам: чтение за краем вида — RangeError. Но «Offset is outside the bounds of the
+DataView» пользователю ничего не скажет. Программа бросает свою ошибку — с именем файла и понятным текстом, а
+исходную кладёт в `cause`:
+
+```js
+class FormatError extends Error {
+  constructor(file, message, options) {
+    super(`${file}: ${message}`, options);
+    this.name = "FormatError";
+    this.file = file;
+  }
+}
+const bytes = Uint8Array.fromBase64("Qk02EA4AAAAA");
+const dv = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+try {
+  try {
+    dv.getInt32(18, true);
+  } catch (e) {
+    throw new FormatError("short.bmp", "файл обрывается внутри заголовка", { cause: e });
+  }
+} catch (e) {
+  console.log(e.name, "|", e.message, "|", `${e.cause.name}: ${e.cause.message}`);
+  console.log(e instanceof FormatError, e instanceof Error, Object.keys(e).join(), Object.getOwnPropertyDescriptor(e, "cause").enumerable);
+}
+console.log("cause" in new Error("x", {}), "cause" in new Error("x", { cause: undefined }));
+```
+
+<ResultBox>
+FormatError | short.bmp: файл обрывается внутри заголовка | RangeError: Offset is outside the bounds of the DataView\
+true true name,file false\
+false true
+</ResultBox>
+
+Шаг 11 GetViewValue ([25.3.1.5](https://tc39.es/ecma262/2026/#sec-getviewvalue)): если индекс плюс размер
+элемента больше длины вида — RangeError. 18 + 4 больше 9, и до байтов дело не дошло. `super(message, options)` —
+это конструктор `Error` ([20.5.1.1](https://tc39.es/ecma262/2026/#sec-error-message)), его шаг 4 зовёт
+InstallErrorCause ([20.5.8.1](https://tc39.es/ecma262/2026/#sec-installerrorcause)): свойство `cause`
+появляется, если в настройках оно **есть** (HasProperty, шаг 1), даже со значением `undefined`, и оно
+неперечисляемое (шаг 1.b). `Object.keys` видит `name` и `file` — их записал конструктор, а `cause` — нет.
+Цепочку «своя ошибка → причина» консоль Chrome показывает целиком.
+
+## 7. Туркменский в Chrome {#tk}
+
+Паспорт печатают три класса `Intl` и `PluralRules`. Дни 26–29 выяснили, что `tk` в Chrome знают не все:
+
+```js
+const names = ["NumberFormat", "ListFormat", "DurationFormat", "PluralRules", "Segmenter"];
+console.log(names.map((n) => `${n}: ${new Intl[n]("tk").resolvedOptions().locale}`).join(", "));
+console.log(new Intl.DurationFormat("tk", { style: "long" }).format({ minutes: 1, seconds: 15 }), "|", new Intl.ListFormat("tk").format(["a", "b", "c"]), "|", new Intl.NumberFormat("tk", { style: "unit", unit: "megabyte" }).format(2.4));
+console.log(new Intl.PluralRules("tk").resolvedOptions().pluralCategories.join(), "|", [1, 2, 5].map((n) => new Intl.PluralRules("ru").select(n)).join());
+```
+
+<ResultBox>
+NumberFormat: ru-RU, ListFormat: ru-RU, DurationFormat: ru-RU, PluralRules: tk, Segmenter: tk\
+1 минута 15 секунд | a, b и c | 2,4 МБ\
+one,other | one,few,many
+</ResultBox>
+
+Языка нет среди доступных — ResolveLocale ([9.2.7](https://tc39.es/ecma402/2026/#sec-resolvelocale), шаг 4)
+берёт DefaultLocale ([6.2.3](https://tc39.es/ecma402/2026/#sec-defaultlocale)), то есть язык браузера. Ошибки нет,
+и паспорт «на туркменском» молча выходит русским. Поэтому `format.js` для `tk` пишет сам — по образцам CLDR, которые
+знает полная ICU в Node 22: «1 minut 15 sekunt», «a, b we c», «2,4 MB». Числа у `tk` пишутся с тем же пробелом и
+запятой, что у `ru`, поэтому цифры можно взять у `NumberFormat("ru")`. А `PluralRules` знает `tk`: категорий две, и
+слово «kanal» после числа не меняется — «2 kanal». Герц среди единиц `NumberFormat` нет
+(IsSanctionedSingleUnitIdentifier, [6.6.2](https://tc39.es/ecma402/2026/#sec-issanctionedsingleunitidentifier)) —
+«Гц» и «Hz» тоже свои.
+
+## 8. Слушатели под DisposableStack {#stack}
+
+Страница вешает слушателей на список языков и на кнопку. Если страницу перестраивают, старые слушатели должны уйти,
+иначе каждый щелчок сработает дважды. Удобно класть снятие каждого слушателя в один `DisposableStack`:
+
+```js
+const button = new EventTarget();
+const clicks = [];
+function listen(stack, target, type, fn) {
+  target.addEventListener(type, fn);
+  stack.defer(() => target.removeEventListener(type, fn));
+}
+const stack = new DisposableStack();
+listen(stack, button, "click", () => clicks.push("язык"));
+listen(stack, button, "click", () => clicks.push("разбор"));
+button.dispatchEvent(new Event("click"));
+const page = stack.move();
+console.log(clicks.join(), stack.disposed, page.disposed);
+page.dispose();
+button.dispatchEvent(new Event("click"));
+console.log(clicks.join(), page.disposed);
+try {
+  stack.defer(() => {});
+} catch (e) {
+  console.log(e.name);
+}
+```
+
+<ResultBox>
+язык,разбор true false\
+язык,разбор true\
+ReferenceError
+</ResultBox>
+
+`defer` ([27.3.3.3](https://tc39.es/ecma262/#sec-disposablestack.prototype.defer), шаг 5) кладёт функцию в
+список стека, `dispose` ([27.3.3.4](https://tc39.es/ecma262/#sec-disposablestack.prototype.dispose)) зовёт
+DisposeResources — от последнего к первому. `move` ([27.3.3.6](https://tc39.es/ecma262/#sec-disposablestack.prototype.move))
+отдаёт все записи новому стеку (шаги 4–7), а старый помечает закрытым (шаг 8): владелец сменился, слушатели живы. В
+закрытый стек ничего не положить — ReferenceError (шаг 3).
+
+## 9. binary.js целиком {#binary}
+
+Выводы разделов 4–6 — в одном модуле. У каждого необычного места — номер раздела или шаг:
+
+```js
+// binary.js — заголовки BMP и WAV: Uint8Array.prototype.setFromBase64 (23.3.2.1) и DataView (25.3)
+export class FormatError extends Error {
+  constructor(file, message, options) {
+    super(`${file}: ${message}`, options);   // options.cause — InstallErrorCause (20.5.8.1)
+    this.name = "FormatError";
+    this.file = file;
+  }
+}
+
+// пул временных буферов: взять — lease(), вернуть — Symbol.dispose (раздел 5)
+export function createPool(size, count) {
+  const free = Array.from({ length: count }, () => new Uint8Array(size));
+  return {
+    get free() { return free.length; },
+    lease() {
+      const bytes = free.pop() ?? new Uint8Array(size);
+      return {
+        bytes,
+        [Symbol.dispose]() {
+          bytes.fill(0);   // чужие байты не должны дожить до следующего файла
+          free.push(bytes);
+        },
+      };
+    },
+  };
+}
+
+// курсор по байтам, little-endian (день 21, раздел 11)
+function reader(bytes) {
+  const dv = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);   // тот же отрезок, что у подмассива
+  let at = 0;
+  return {
+    get at() { return at; },
+    seek(n) { at = n; },
+    text(n) { const s = String.fromCharCode(...bytes.subarray(at, at + n)); at += n; return s; },
+    hex(n) { const s = bytes.subarray(at, at + n).toHex(); at += n; return s; },
+    u16() { const v = dv.getUint16(at, true); at += 2; return v; },
+    u32() { const v = dv.getUint32(at, true); at += 4; return v; },
+    i32() { const v = dv.getInt32(at, true); at += 4; return v; },
+  };
+}
+
+function parseBmp(r, file) {
+  r.seek(2);
+  const fileSize = r.u32();
+  r.seek(18);
+  const width = r.i32(), height = r.i32();   // высота со знаком: меньше нуля — строки сверху вниз
+  r.u16();   // число плоскостей, всегда 1
+  const bits = r.u16();
+  if (![1, 4, 8, 16, 24, 32].includes(bits)) throw new FormatError(file, `глубина цвета ${bits} бит`);
+  return { kind: "bmp", width, height: Math.abs(height), topDown: height < 0, bits, fileSize };
+}
+
+function parseWav(r, file) {
+  r.seek(12);
+  let fmt = null;
+  for (;;) {
+    const id = r.text(4), size = r.u32(), next = r.at + size + (size % 2);   // кусок RIFF (раздел 4)
+    if (id === "fmt ") {
+      fmt = { format: r.u16(), channels: r.u16(), rate: r.u32(), byteRate: r.u32(), align: r.u16(), bits: r.u16() };
+      if (fmt.format !== 1) throw new FormatError(file, `формат ${fmt.format} — не PCM`);
+    } else if (id === "data") {
+      if (!fmt) throw new FormatError(file, "кусок data раньше fmt");
+      return { kind: "wav", channels: fmt.channels, rate: fmt.rate, bits: fmt.bits, seconds: size / fmt.byteRate };
+    }
+    r.seek(next);   // чужой кусок — мимо
+  }
+}
+
+export function parse(file, base64, pool) {
+  using lease = pool.lease();   // вернётся сам — и после return, и после throw (раздел 5)
+  let read, written;
+  try {
+    ({ read, written } = lease.bytes.setFromBase64(base64));
+  } catch (e) {
+    throw new FormatError(file, "строка не base64", { cause: e });   // SyntaxError из FromBase64 (23.3.3.7)
+  }
+  if (read < base64.length) throw new FormatError(file, `заголовок длиннее ${lease.bytes.length} байт`);
+  const r = reader(lease.bytes.subarray(0, written));
+  try {
+    if (r.text(2) === "BM") return parseBmp(r, file);
+    r.seek(0);
+    if (r.text(4) === "RIFF" && (r.seek(8), r.text(4)) === "WAVE") return parseWav(r, file);
+    r.seek(0);
+    throw new FormatError(file, `подпись ${r.hex(4)} — ни BMP, ни WAV`);
+  } catch (e) {
+    if (e instanceof FormatError) throw e;
+    throw new FormatError(file, "файл обрывается внутри заголовка", { cause: e });   // RangeError (25.3.1.5, шаг 11)
+  }
+}
+```
+
+Пул и курсор — из разделов 5 и 4, ошибка — из раздела 6. `parse` возвращает объект из чисел: ни одного подмассива
+арендованного буфера. Чужая подпись печатается в hex (`toHex`, день 21): у PNG первый байт 0x89 — невидимый знак.
+Проверка шага — временный `main.js` рядом:
+
+```js
+// main.js — проверка шага
+import { parse, createPool } from "./binary.js";
+const pool = createPool(256, 2);
+const files = {
+  "kitap.bmp": "Qk02EA4AAAAAADYAAAAoAAAAgAIAAOABAAABABgAAAAAAAAQDgAAAAAAAAAAAAAAAAAAAAAA",
+  "suw.bmp": "Qk02sAQAAAAAADYAAAAoAAAAQAEAABD///8BACAAAAAAAACwBAAAAAAAAAAAAAAAAAAAAAAA",
+  "kitap.wav": "UklGRgoFAgBXQVZFTElTVBEAAABJTkZPSVNGVAUAAABMYXZmAABmbXQgEAAAAAEAAQAiVgAARKwAAAIAEABkYXRhzAQCAA==",
+  "short.bmp": "Qk02EA4AAAAA",
+  "photo.png": "iVBORw0KGgoAAAANSUhEUgAAAoAAAAHgCAIAAAA=",
+  "bad.wav": "UklGR!!",
+};
+for (const [file, base64] of Object.entries(files)) {
+  try {
+    console.log(file, JSON.stringify(parse(file, base64, pool)));
+  } catch (e) {
+    console.log(`${e.name}: ${e.message}` + (e.cause ? ` ← ${e.cause.name}` : ""));
+  }
+}
+console.log("свободно буферов:", pool.free);
+```
+
+<ResultBox>
+kitap.bmp \{"kind":"bmp","width":640,"height":480,"topDown":false,"bits":24,"fileSize":921654\}\
+suw.bmp \{"kind":"bmp","width":320,"height":240,"topDown":true,"bits":32,"fileSize":307254\}\
+kitap.wav \{"kind":"wav","channels":1,"rate":22050,"bits":16,"seconds":3\}\
+FormatError: short.bmp: файл обрывается внутри заголовка ← RangeError\
+FormatError: photo.png: подпись 89504e47 — ни BMP, ни WAV\
+FormatError: bad.wav: строка не base64 ← SyntaxError\
+свободно буферов: 2
+</ResultBox>
+
+Высота suw.bmp — 240, а `topDown: true`: в файле −240. Три испорченные строки — три разные причины, а буферов
+после шести разборов снова два: `using` вернул их и после `throw`.
+
+## 10. format.js: паспорт на трёх языках {#format}
+
+```js
+// format.js — паспорт файла на ru, en и tk: Intl (ECMA-402) и свои шаблоны там, где Chrome не знает tk
+const WORDS = {
+  ru: { picture: "картинка", sound: "звук", hz: "Гц", channel: { one: "канал", few: "канала", many: "каналов", other: "канала" } },
+  en: { picture: "picture", sound: "sound", hz: "Hz", channel: { one: "channel", other: "channels" } },
+  tk: { picture: "surat", sound: "ses", hz: "Hz", channel: { one: "kanal", other: "kanal" } },
+};
+const cache = new Map();   // один объект Intl на язык и настройки (день 30)
+function intl(Ctor, lang, options = {}) {
+  const key = `${Ctor.name} ${lang} ${JSON.stringify(options)}`;
+  if (!cache.has(key)) cache.set(key, new Ctor(lang, options));
+  return cache.get(key);
+}
+// tk в Chrome знают только PluralRules и Segmenter (раздел 7): у остальных — свои шаблоны по CLDR
+const digits = (lang) => intl(Intl.NumberFormat, lang === "tk" ? "ru" : lang, { maximumFractionDigits: 1 });
+function list(lang, items) {
+  if (lang !== "tk") return intl(Intl.ListFormat, lang).format(items);
+  return items.length > 1 ? `${items.slice(0, -1).join(", ")} we ${items.at(-1)}` : items.join("");
+}
+function size(lang, bytes) {
+  const unit = bytes >= 1e6 ? "megabyte" : "kilobyte", n = bytes / (unit === "megabyte" ? 1e6 : 1e3);
+  if (lang !== "tk") return intl(Intl.NumberFormat, lang, { style: "unit", unit, maximumFractionDigits: 1 }).format(n);
+  return `${digits(lang).format(n)} ${unit === "megabyte" ? "MB" : "kB"}`;
+}
+function bits(lang, n) {
+  if (lang !== "tk") return intl(Intl.NumberFormat, lang, { style: "unit", unit: "bit", unitDisplay: "long" }).format(n);
+  return `${n} bit`;
+}
+function duration(lang, seconds) {
+  const parts = { minutes: Math.floor(seconds / 60), seconds: Math.round(seconds % 60) };
+  if (lang !== "tk") return intl(Intl.DurationFormat, lang, { style: "long" }).format(parts);
+  return [parts.minutes && `${parts.minutes} minut`, parts.seconds && `${parts.seconds} sekunt`].filter(Boolean).join(" ") || "0 sekunt";
+}
+export function describe(info, lang) {
+  const w = WORDS[lang];
+  if (info.kind === "bmp") {
+    return `${w.picture}: ${list(lang, [`${info.width} × ${info.height}`, bits(lang, info.bits), size(lang, info.fileSize)])}`;
+  }
+  const channels = `${info.channels} ${w.channel[intl(Intl.PluralRules, lang).select(info.channels)]}`;
+  return `${w.sound}: ${list(lang, [`${digits(lang).format(info.rate)} ${w.hz}`, channels, bits(lang, info.bits), duration(lang, info.seconds)])}`;
+}
+```
+
+Слово «канал» выбирает `PluralRules`: у `ru` категорий три, у `en` и `tk` — две. Размер — в килобайтах и
+мегабайтах по тысяче байт, как у единиц `NumberFormat`. Проверка шага:
+
+```js
+// main.js — проверка шага
+import { parse, createPool } from "./binary.js";
+import { describe } from "./format.js";
+const pool = createPool(256, 1);
+const bmp = parse("kitap.bmp", "Qk02EA4AAAAAADYAAAAoAAAAgAIAAOABAAABABgAAAAAAAAQDgAAAAAAAAAAAAAAAAAAAAAA", pool);
+const wav = parse("mugallym.wav", "UklGRuQnCQBXQVZFZm10IBAAAAABAAEAQB8AAEAfAAABAAgAZGF0YcAnCQA=", pool);
+for (const lang of ["ru", "en", "tk"]) console.log(describe(bmp, lang), "|", describe(wav, lang));
+```
+
+<ResultBox>
+картинка: 640 × 480, 24 бита и 921,7 кБ | звук: 8&nbsp;000 Гц, 1 канал, 8 бит и 1 минута 15 секунд\
+picture: 640 × 480, 24 bits, and 921.7 kB | sound: 8,000 Hz, 1 channel, 8 bits, and 1 minute, 15 seconds\
+surat: 640 × 480, 24 bit we 921,7 kB | ses: 8&nbsp;000 Hz, 1 kanal, 8 bit we 1 minut 15 sekunt
+</ResultBox>
+
+Язык, который Chrome знает, добавляется одной строкой в `WORDS`. Туркменскому понадобились ещё свои ветки в
+`list`, `size`, `bits` и `duration`: его паспорт целиком свой, кроме выбора категории.
+
+## 11. Разметка {#markup}
+
+```html file="index.html"
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+  <meta charset="UTF-8">
+  <title>Файлы колоды</title>
+  <script type="module" src="main.js"></script>
+</head>
+<body>
+  <h1>Карточки 2.0: файлы колоды</h1>
+  <p><label>Язык паспорта <select id="lang"><option>ru</option><option>en</option><option>tk</option></select></label></p>
+  <ul id="files"></ul>
+  <p><textarea id="own" rows="3" cols="60" placeholder="Строка base64 своего файла"></textarea></p>
+  <p><button id="check">Разобрать</button> <span id="result"></span></p>
+</body>
+</html>
+```
+
+Скрипт — модуль: `binary.js` и `format.js` приходят через `import`, код строгий (курс 2, день 30).
+
+## 12. main.js: колода, показ, слушатели {#main}
+
+```js
+// main.js — файлы колоды
+import { parse, createPool, FormatError } from "./binary.js";
+import { describe } from "./format.js";
+
+const DECK = {
+  "kitap.bmp": "Qk02EA4AAAAAADYAAAAoAAAAgAIAAOABAAABABgAAAAAAAAQDgAAAAAAAAAAAAAAAAAAAAAA",
+  "kitap.wav": "UklGRgoFAgBXQVZFTElTVBEAAABJTkZPSVNGVAUAAABMYXZmAABmbXQgEAAAAAEAAQAiVgAARKwAAAIAEABkYXRhzAQCAA==",
+  "suw.bmp": "Qk02sAQAAAAAADYAAAAoAAAAQAEAABD///8BACAAAAAAAACwBAAAAAAAAAAAAAAAAAAAAAAA",
+  "suw.wav": "UklGRkRiBQBXQVZFZm10IBAAAAABAAIARKwAABCxAgAEABAAZGF0YSBiBQA=",
+  "mugallym.bmp": "Qk02ACQAAAAAADYAAAAoAAAAAAQAAAADAAABABgAAAAAAAAAJAAAAAAAAAAAAAAAAAAAAAAA",
+  "mugallym.wav": "UklGRuQnCQBXQVZFZm10IBAAAAABAAEAQB8AAEAfAAABAAgAZGF0YcAnCQA=",
+};
+const pool = createPool(256, 2);
+const infos = Object.entries(DECK).map(([file, base64]) => [file, parse(file, base64, pool)]);   // числа, не байты
+
+const files = document.querySelector("#files");
+const lang = document.querySelector("#lang");
+const own = document.querySelector("#own");
+const result = document.querySelector("#result");
+
+function render() {
+  files.textContent = "";
+  for (const [file, info] of infos) {
+    const li = document.createElement("li");
+    li.textContent = `${file} — ${describe(info, lang.value)}`;
+    files.append(li);
+  }
+}
+
+function check() {
+  try {
+    result.textContent = describe(parse("свой файл", own.value.trim(), pool), lang.value);
+  } catch (e) {
+    if (!(e instanceof FormatError)) throw e;
+    result.textContent = e.cause ? `${e.message} (${e.cause.name})` : e.message;
+  }
+}
+
+function listen(stack, target, type, fn) {
+  target.addEventListener(type, fn);
+  stack.defer(() => target.removeEventListener(type, fn));
+}
+
+const page = new DisposableStack();   // всё, что повесила страница, — в одном стеке (раздел 8)
+listen(page, lang, "change", render);
+listen(page, document.querySelector("#check"), "click", check);
+render();
+globalThis.deck = { infos, pool, page };   // модуль из консоли не виден (курс 2, день 30) — даём окно
+```
+
+Файлы разобраны один раз при загрузке: смена языка только перепечатывает числа. `check` ловит только свою
+`FormatError`, остальное пусть летит дальше — это ошибка программы, а не файла. `textContent` кладёт строку как
+текст: строка base64 из поля в разметку не попадёт. Проверка шага в консоли открытой страницы:
+
+```js
+console.log(document.querySelectorAll("#files li").length, deck.pool.free, document.querySelector("#files li").textContent);
+// 6 2 kitap.bmp — картинка: 640 × 480, 24 бита и 921,7 кБ
+deck.page.dispose();
+// список «ru / en / tk» больше ничего не меняет, «Разобрать» молчит
+```
+
+## 13. Разбор: картинка шириной минус два миллиарда {#bug-endian}
+
+Курсор писали по памяти, и в `u32` и `i32` забыли второй аргумент — `dv.getInt32(at)`.
+
+**Шаг 1. Что не так?** Страница пустая, в консоли — «Uncaught FormatError: kitap.bmp: глубина цвета 6144 бит».
+Такой глубины не бывает, значит, курсор читает не те числа.
+
+**Шаг 2. Почему?**
+
+```js
+const bytes = Uint8Array.fromBase64("Qk02EA4AAAAAADYAAAAoAAAAgAIAAOABAAABABgAAAAAAAAQDgAAAAAAAAAAAAAAAAAAAAAA");
+const dv = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+console.log(dv.getInt32(18), dv.getInt32(22), dv.getUint16(28), "|", dv.getInt32(18, true), dv.getInt32(22, true), dv.getUint16(28, true));
+console.log([undefined, 0, "", "false", 1, {}].map((x) => dv.getInt32(18, x)).join(" "));
+```
+
+<ResultBox>
+\-2147352576 -536805376 6144 | 640 480 24\
+\-2147352576 -2147352576 -2147352576 640 640 640
+</ResultBox>
+
+Шаг 4 GetViewValue: второй аргумент идёт через ToBoolean ([7.1.2](https://tc39.es/ecma262/2026/#sec-toboolean)).
+`undefined` — `false`, а `false` значит big-endian. Байты 80 02 00 00 читаются как 0x80020000, а это −2147352576
+со знаком. Вторая строка — края: строка «false» не пустая и даёт `true`, little-endian.
+
+**Шаг 3. Чиним.** Во все чтения курсора — `true`: BMP и WAV пишут числа little-endian. Как и на дне 21, ошибка
+порядка не бросает исключения — её ловит только проверка значений, вроде глубины цвета.
+
+## 14. Разбор: ещё три ошибки {#bugs}
+
+### Обрыв не замечен: ширина 0
+
+В курсоре написали `new DataView(bytes.buffer)` — без `byteOffset` и `byteLength`:
+
+```js
+const lease = new Uint8Array(256);
+const { written } = lease.setFromBase64("Qk02EA4AAAAA");
+const bytes = lease.subarray(0, written);
+const run = (f) => { try { return f(); } catch (e) { return e.name; } };
+const wrong = new DataView(bytes.buffer), right = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+console.log(written, wrong.byteLength, right.byteLength, "|", run(() => wrong.getInt32(18, true)), run(() => right.getInt32(18, true)));
+```
+
+<ResultBox>
+9 256 9 | 0 RangeError
+</ResultBox>
+
+Без длины вид тянется до конца буфера (конструктор `DataView`,
+[25.3.2.1](https://tc39.es/ecma262/2026/#sec-dataview-buffer-byteoffset-bytelength), шаг 8.a.i): 256 байт, а не 9.
+Чтение за концом файла попадает в нули пула, и обрыв выглядит картинкой 0 × 0. На дне 21 та же ошибка давала чужие
+байты, здесь — нули. Лечит первая строка `reader`.
+
+### Высота 4294967056
+
+```js
+const dv = new DataView(Uint8Array.fromBase64("Qk02sAQAAAAAADYAAAAoAAAAQAEAABD///8BACAAAAAAAACwBAAAAAAAAAAAAAAAAAAAAAAA").buffer);
+console.log(dv.getUint32(22, true), dv.getInt32(22, true), 2 ** 32 - 240);
+```
+
+<ResultBox>
+4294967056 -240 4294967056
+</ResultBox>
+
+Высоту прочли `u32`. В suw.bmp она −240: строки идут сверху вниз (день 21). Без знака те же четыре байта —
+2³² − 240. Высота и ширина BMP — `i32`, а в паспорт идёт `Math.abs(height)` и отдельно `topDown`.
+
+### Паспорт из нулей
+
+Захотели показывать подпись файла и положили в результат подмассив:
+
+```js
+const shared = new Uint8Array(64);
+const pool = { lease() { return { bytes: shared, [Symbol.dispose]() { shared.fill(0); } }; } };
+function parseSign(base64) {
+  using lease = pool.lease();
+  lease.bytes.setFromBase64(base64);
+  return { sign: lease.bytes.subarray(0, 2), text: String.fromCharCode(...lease.bytes.subarray(0, 2)) };
+}
+const info = parseSign("Qk02EA4AAAAA");
+console.log(info.text, info.sign.join(), JSON.stringify(String.fromCharCode(...info.sign)));
+```
+
+<ResultBox>
+BM 0,0 "\\u0000\\u0000"
+</ResultBox>
+
+`text` — строка, она скопирована до выхода из блока. `sign` — окно в буфер, который `using` уже обнулил и вернул в
+пул; следующий файл перепишет его снова. Это ошибка дня 25: закрытый ресурс живёт в том, что из блока унесли.
+Правило раздела 2: из `parse` — только числа и строки.
+
+| Симптом | Причина | Где смотреть |
+| --- | --- | --- |
+| ширина −2147352576, «глубина цвета 6144 бит» | нет `true` у `getInt32` и соседей | курсор |
+| обрыв файла даёт картинку 0 × 0 | `DataView` без `byteOffset` и `byteLength` | первая строка `reader` |
+| высота 4294967056 | высота прочитана без знака | `parseBmp` |
+| подпись — нули, у следующего файла — чужие байты | из блока `using` унесли подмассив | что возвращает `parse` |
+
+## 15. Программа целиком {#whole}
+
+`index.html` — раздел 11, `binary.js` — раздел 9, `format.js` — раздел 10, `main.js` — раздел 12. Сценарий, в
+котором каждая ветка программы сработала хотя бы раз:
+
+<table className="scenario">
+<thead>
+<tr><th>Что сделали</th><th>Что на странице</th></tr>
+</thead>
+<tbody>
+<tr><td>открыли страницу</td><td>kitap.bmp — картинка: 640 × 480, 24 бита и 921,7 кБ</td></tr>
+<tr><td>язык «en»</td><td>suw.wav — sound: 44,100 Hz, 2 channels, 16 bits, and 2 seconds</td></tr>
+<tr><td>язык «tk»</td><td>mugallym.wav — ses: 8 000 Hz, 1 kanal, 8 bit we 1 minut 15 sekunt</td></tr>
+<tr><td>в поле «Qk02EA4AAAAA», «Разобрать»</td><td>свой файл: файл обрывается внутри заголовка (RangeError)</td></tr>
+<tr><td>в поле base64 картинки PNG дня 21</td><td>свой файл: подпись 89504e47 — ни BMP, ни WAV</td></tr>
+<tr><td>в поле «UklGR!!»</td><td>свой файл: строка не base64 (SyntaxError)</td></tr>
+<tr><td>в консоли `deck.page.dispose()`, язык «ru»</td><td>паспорта остаются туркменскими</td></tr>
+</tbody>
+</table>
+
+Крайние случаи — в консоли:
+
+| Что сделали | Что получили | Почему |
+| --- | --- | --- |
+| строка с пробелами и переводами строк | разобрана | FromBase64 пропускает пробелы, `read` их считает |
+| строка из 400 знаков «A» | «заголовок длиннее 256 байт» | `setFromBase64` пишет не больше длины буфера |
+| `deck.pool.free` после всех разборов | 2 | `using` вернул буферы и после ошибок |
+
+<TryIt>
+Два опыта.
+\
+\
+**Первый.** Добавьте в паспорт картинки направление строк: `info.topDown` уже есть. Сколько строк пришлось поменять
+в `binary.js`?
+\
+\
+**Второй.** Положите в `parse` перед `return` строку `console.log(pool.free)`. Сколько буферов свободно в этот
+момент и почему после `parse` их снова два?
+</TryIt>
+
+## 16. Что дальше {#next}
+
+Программа держится на двух правилах: байты живут только внутри блока `using`, а наружу выходят числа. Слабое
+место — разбор знает только PCM и шесть глубин цвета; всё остальное — своя ошибка, а не тихая чепуха.
+
+С дня 33 — итоговый проект курса: четыре дня от замысла до готовой программы.
+
+### Как расширять проект самим
+
+| Идея | Что понадобится |
+| --- | --- |
+| картинка PNG (big-endian, день 21) | ещё одна ветка в `parse`, `getUint32` без `true` |
+| размер картинки в паспорте звука и наоборот | общий объект `info` и одна функция `describe` |
+| свой язык паспорта | строка в `WORDS` и проверка, знает ли язык Chrome |
+| «Карточки 2.0» с файлами | колода хранит `info` рядом со словом |
+
+<Ref>
+<p style={{margin: "0 0 8px"}}>Новых разделов нет — проект опирается на разобранные раньше:</p>
+
+| Раздел | Где в проекте | День |
+| --- | --- | --- |
+| [7.1.2 ToBoolean](https://tc39.es/ecma262/2026/#sec-toboolean) | второй аргумент `getInt32`: без `true` — big-endian | 5, 21 |
+| [20.5.1.1 Error](https://tc39.es/ecma262/2026/#sec-error-message), [20.5.8.1 InstallErrorCause](https://tc39.es/ecma262/2026/#sec-installerrorcause) | `FormatError` и `cause` | курс 2, 26 |
+| [23.3.2.1 setFromBase64](https://tc39.es/ecma262/2026/#sec-uint8array.prototype.setfrombase64), [23.3.3.7 FromBase64](https://tc39.es/ecma262/2026/#sec-frombase64) | байты в буфер пула; `read` и `written` | 21 |
+| [25.3.1.5 GetViewValue](https://tc39.es/ecma262/2026/#sec-getviewvalue), [25.3.2.1 DataView](https://tc39.es/ecma262/2026/#sec-dataview-buffer-byteoffset-bytelength) | курсор; порядок байтов; обрыв | 21 |
+| [7.5.4 DisposeResources](https://tc39.es/ecma262/#sec-disposeresources) | `using` возвращает буфер в пул | 25 |
+| [27.3.3.3 defer](https://tc39.es/ecma262/#sec-disposablestack.prototype.defer), [27.3.3.4 dispose](https://tc39.es/ecma262/#sec-disposablestack.prototype.dispose), [27.3.3.6 move](https://tc39.es/ecma262/#sec-disposablestack.prototype.move) | слушатели страницы | 25 |
+| [9.2.7 ResolveLocale](https://tc39.es/ecma402/2026/#sec-resolvelocale), [6.2.3 DefaultLocale](https://tc39.es/ecma402/2026/#sec-defaultlocale) | `tk` молча становится языком браузера | 26 |
+| [6.6.2 IsSanctionedSingleUnitIdentifier](https://tc39.es/ecma402/2026/#sec-issanctionedsingleunitidentifier) | герца нет среди единиц | 26 |
+| [13.1.1 DurationFormat](https://tc39.es/ecma402/2026/#sec-Intl.DurationFormat), [14.1.1 ListFormat](https://tc39.es/ecma402/2026/#sec-Intl.ListFormat), [17.1.1 PluralRules](https://tc39.es/ecma402/2026/#sec-intl.pluralrules) | паспорт на трёх языках | 28, 29 |
+</Ref>
+
+<Cheatsheet>
+```js
+// СХЕМА: base64 → using lease = pool.lease() → setFromBase64 → курсор (DataView) → числа → describe(lang)
+
+// DataView над подмассивом — всегда с byteOffset и byteLength, иначе обрыв читает чужие байты или нули
+// BMP и WAV — little-endian: getUint16(at, true); без true — big-endian, исключения не будет
+// высота BMP — getInt32: меньше нуля — строки сверху вниз
+// WAV — цепочка кусков RIFF: имя, размер, тело, байт выравнивания; fmt ищут, а не берут с байта 22
+
+// using возвращает буфер и после throw; из блока — только числа и строки, не подмассивы
+// чужую ошибку — в свою: new FormatError(file, text, { cause: e })
+// tk в Chrome: только PluralRules и Segmenter; остальное молча уходит в язык браузера — шаблоны свои
+```
+</Cheatsheet>
+
+<Selfcheck>
+1. Почему каналы kitap.wav, прочитанные с байта 22, вышли 20294?
+   <Answer>Перед «fmt » стоит кусок «LIST»: байт 22 — внутри него, это буквы «FO» из «INFO». WAV — цепочка кусков
+   RIFF, «fmt » ищут обходом: имя, размер, тело и байт выравнивания.</Answer>
+2. Что вернёт `dv.getInt32(18)` для kitap.bmp и почему не бросает?
+   <Answer>−2147352576: без второго аргумента ToBoolean даёт `false` (25.3.1.5, шаг 4), и байты читаются
+   big-endian. Ошибки порядка нет в спецификации — есть только другое число.</Answer>
+3. Почему после `parse` буферов в пуле снова два, даже если разбор бросил?
+   <Answer>Буфер взят через `using`: на выходе из блока DisposeResources зовёт `Symbol.dispose` — и при `return`, и
+   при `throw`, и `dispose` возвращает буфер в пул.</Answer>
+4. Почему в `FormatError` нет перечисляемого `cause`?
+   <Answer>InstallErrorCause кладёт `cause` через CreateNonEnumerableDataPropertyOrThrow (20.5.8.1, шаг 1.b):
+   свойство есть, но `Object.keys` его не видит.</Answer>
+5. Зачем `format.js` сам пишет туркменский паспорт?
+   <Answer>`tk` в Chrome знают только `PluralRules` и `Segmenter`. Остальные классы не находят язык и по шагу 4
+   ResolveLocale берут язык браузера — паспорт молча выходит русским.</Answer>
+</Selfcheck>
+
+<Sources>
+По материалам [MDN Web Docs](https://developer.mozilla.org/en-US/docs/Web/JavaScript/Reference/Global_Objects/DataView)
+(DataView, Uint8Array.prototype.setFromBase64(), Error: cause, DisposableStack, Intl.DurationFormat,
+авторы — Mozilla Contributors), лицензия [CC BY-SA 2.5](https://creativecommons.org/licenses/by-sa/2.5/); главный источник
+дня — спецификации [ECMA-262 2026](https://tc39.es/ecma262/2026/), [черновик ECMA-262](https://tc39.es/ecma262/)
+(`using` и `DisposableStack`) и [ECMA-402 2026](https://tc39.es/ecma402/2026/).
+Эта страница — [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/),
+условия целиком в [LICENSE](../../LICENSE).
+</Sources>
